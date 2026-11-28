@@ -36,6 +36,8 @@ public sealed class AppSettings
     public bool OnlineLookup { get; set; }
     /// <summary>null = pas encore demandé : la question est posée au premier lancement (aucun accès réseau sans accord).</summary>
     public bool? CheckUpdatesAtStartup { get; set; }
+    /// <summary>Langue de l'interface (fr, en, es) ; null = celle de l'installation, sinon celle de Windows.</summary>
+    public string? Language { get; set; }
 
     public static AppSettings Load() => JsonFile.Load<AppSettings>(FilePath) ?? new AppSettings();
 

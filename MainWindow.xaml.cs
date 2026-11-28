@@ -27,7 +27,7 @@ public partial class MainWindow : Window
 
     HandBrakeInfo? _hb;
     string? _ffprobe, _ffmpeg;
-    string _idleStatus = "Prêt.";
+    string _idleStatus = T("Ready.");
 
     /// <summary>Dernière sélection de pistes faite à la main : reprise par les fichiers ajoutés ensuite.</summary>
     List<TrackPick>? _audioTemplate, _subTemplate;
@@ -91,9 +91,7 @@ public partial class MainWindow : Window
         if (_settings.CheckUpdatesAtStartup is null)
         {
             _settings.CheckUpdatesAtStartup = MessageBox.Show(this,
-                "Voulez-vous qu'AV1 Encod vérifie à chaque démarrage si une nouvelle version est disponible ?\n\n" +
-                "Il interroge simplement la page des versions du projet sur GitHub ; aucune donnée personnelle n'est envoyée. " +
-                "Modifiable à tout moment dans ⚙ Paramètres → Mises à jour.",
+                T("Should AV1 Encod check for a new version at every startup?\n\nIt simply queries the project’s releases page on GitHub; no personal data is sent. You can change this at any time in ⚙ Settings → Updates."),
                 AppTitle, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
             _settings.Save();
         }
@@ -104,7 +102,7 @@ public partial class MainWindow : Window
     async Task InitializeToolsAsync()
     {
         SetBusy(true);
-        SetStatus("Recherche de HandBrakeCLI, ffprobe et ffmpeg…");
+        SetStatus(T("Looking for HandBrakeCLI, ffprobe and ffmpeg…"));
         var (hb, probe, mpeg) = await Task.Run(() =>
             (ToolLocator.Find("HandBrakeCLI"), ToolLocator.Find("ffprobe"), ToolLocator.Find("ffmpeg")));
         _ffprobe = probe;
@@ -113,24 +111,24 @@ public partial class MainWindow : Window
         {
             _hb = null;
             SetBusy(false);
-            ToolsText.Text = "HandBrakeCLI introuvable   ·   ⚙ Paramètres pour l'installer";
-            SetIdle("HandBrakeCLI est introuvable : installez-le depuis ⚙ Paramètres → Outils externes.");
+            ToolsText.Text = T("HandBrakeCLI not found   ·   ⚙ Settings to install it");
+            SetIdle(T("HandBrakeCLI not found: install it from ⚙ Settings → External tools."));
             return;
         }
 
-        SetStatus("Détection des encodeurs disponibles sur ce poste…");
+        SetStatus(T("Detecting the encoders available on this PC…"));
         try { _hb = await HandBrake.DetectAsync(hb); }
         catch (Exception ex)
         {
             SetBusy(false);
-            SetIdle("Impossible d'interroger HandBrakeCLI : " + ex.Message);
+            SetIdle(T("Cannot query HandBrakeCLI: {0}", ex.Message));
             return;
         }
 
         var hw = _hb.Encoders.Where(x => x.IsHardware).Select(x => x.Impl).Distinct().ToList();
         var gpus = await Task.Run(Native.GpuNames);
         var tools = new List<string> { $"HandBrake {_hb.Version}", _ffprobe is null ? "ffprobe ✖" : "ffprobe ✔", _ffmpeg is null ? "ffmpeg ✖" : "ffmpeg ✔" };
-        if (gpus.Count > 0) tools.Add("GPU : " + string.Join(", ", gpus));
+        if (gpus.Count > 0) tools.Add(T("GPU: {0}", string.Join(", ", gpus)));
         ToolsText.Text = string.Join("   ·   ", tools);
 
         SetBusy(false);
@@ -141,9 +139,9 @@ public partial class MainWindow : Window
                                   ?? _hb.Encoders.FirstOrDefault();
         _restoring = false;
 
-        var summary = $"{_hb.Encoders.Count} encodeurs détectés";
-        summary += hw.Count > 0 ? $", dont matériels : {string.Join(", ", hw)}" : " (aucun encodeur matériel utilisable)";
-        if (_ffprobe is null) summary += "   ·   ⚠ ffprobe introuvable : installez FFmpeg depuis ⚙ Paramètres";
+        var summary = T("{0} encoders detected", _hb.Encoders.Count);
+        summary += hw.Count > 0 ? T(", including hardware: {0}", string.Join(", ", hw)) : " " + T("(no usable hardware encoder)");
+        if (_ffprobe is null) summary += "   ·   ⚠ " + T("ffprobe not found: install FFmpeg from ⚙ Settings");
         SetIdle(summary + ".");
     }
 
@@ -156,15 +154,14 @@ public partial class MainWindow : Window
         var list = string.Join("\n", missing.Select(p => "•  " + p.Label));
         if (ToolInstaller.FindWinget() is null)
         {
-            MessageBox.Show(this, $"Il manque des outils indispensables :\n\n{list}\n\nwinget n'est pas disponible sur ce PC : installez-les à la main " +
-                "(liens dans ⚙ Paramètres → Outils externes), puis relancez AV1 Encod.", AppTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, T("Some required tools are missing:\n\n{0}\n\nwinget is not available on this PC: install them manually (links in ⚙ Settings → External tools), then restart AV1 Encod.", list),
+                AppTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        if (MessageBox.Show(this, $"Bienvenue ! AV1 Encod a besoin de ces outils gratuits :\n\n{list}\n\n" +
-                "Les installer automatiquement maintenant ? (winget, sans droits administrateur, 1 à 3 minutes)",
+        if (MessageBox.Show(this, T("Welcome! AV1 Encod needs these free tools:\n\n{0}\n\nInstall them automatically now? (winget, no administrator rights, 1 to 3 minutes)", list),
                 AppTitle, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
         {
-            SetIdle("Outils manquants : installez-les depuis ⚙ Paramètres → Outils externes.");
+            SetIdle(T("Missing tools: install them from ⚙ Settings → External tools."));
             return;
         }
         await InstallMissingToolsAsync(SetStatus);
@@ -173,7 +170,7 @@ public partial class MainWindow : Window
     /// <summary>Installe les paquets manquants avec winget, puis relance la détection.</summary>
     internal async Task<bool> InstallMissingToolsAsync(Action<string> report)
     {
-        if (_busy) { report("Patientez : une analyse ou un encodage est en cours."); return false; }
+        if (_busy) { report(T("Please wait: an analysis or an encode is in progress.")); return false; }
         var missing = ToolInstaller.Missing();
         if (missing.Count == 0) return true;
         SetBusy(true);
@@ -183,7 +180,7 @@ public partial class MainWindow : Window
         {
             foreach (var p in missing)
             {
-                report($"Installation de {p.Label}…");
+                report(T("Installing {0}…", p.Label));
                 var label = p.Label;
                 try
                 {
@@ -192,14 +189,14 @@ public partial class MainWindow : Window
                         // winget affiche des barres de progression : on ne garde que les lignes lisibles
                         var l = line.Trim();
                         if (l.Length > 3 && l.Any(char.IsLetter))
-                            Dispatcher.InvokeAsync(() => report($"{label} : {l}"));
+                            Dispatcher.InvokeAsync(() => report(label + T(": ") + l));
                     }, CancellationToken.None);
-                    if (!done) { ok = false; report($"{label} : installation échouée — essayez à la main : {p.ManualUrl}"); }
+                    if (!done) { ok = false; report(label + T(": ") + T("installation failed — try manually: {0}", p.ManualUrl)); }
                 }
                 catch (Exception ex)
                 {
                     ok = false;
-                    report($"{label} : {ex.Message}");
+                    report(label + T(": ") + ex.Message);
                 }
             }
         }
@@ -209,7 +206,7 @@ public partial class MainWindow : Window
             SetBusy(false);
         }
         await InitializeToolsAsync();
-        if (ok) report("Outils installés, tout est prêt.");
+        if (ok) report(T("Tools installed, everything is ready."));
         return ok;
     }
 
@@ -239,7 +236,7 @@ public partial class MainWindow : Window
             var r = await Updater.GetLatestAsync();
             if (r is null || !Updater.IsNewer(r)) return;
             _availableUpdate = r;
-            BannerText.Text = $"Une nouvelle version d'AV1 Encod est disponible : {r.Version}  (vous avez la {Updater.CurrentVersion}).";
+            BannerText.Text = T("A new version of AV1 Encod is available: {0}  (you have {1}).", r.Version, Updater.CurrentVersion);
             BannerUpdateBtn.IsEnabled = r.Download is not null;
             UpdateBanner.Visibility = Visibility.Visible;
         }
@@ -252,9 +249,22 @@ public partial class MainWindow : Window
     /// </summary>
     internal async Task ApplyUpdateAsync(ReleaseInfo r, IProgress<double> progress)
     {
-        if (_busy) throw new InvalidOperationException("une analyse ou un encodage est en cours, réessayez à la fin.");
+        if (_busy) throw new InvalidOperationException(T("an analysis or an encode is in progress, try again when it is finished."));
         SaveSettings();
         await Updater.DownloadAndInstallAsync(r, progress);
+        Application.Current.Shutdown();
+    }
+
+    /// <summary>Relance l'application (changement de langue) ; reporté au prochain démarrage pendant une analyse ou un encodage.</summary>
+    internal void Restart()
+    {
+        if (_busy)
+        {
+            MessageBox.Show(this, T("The new language will be used at the next start (an analysis or an encode is in progress)."), AppTitle);
+            return;
+        }
+        SaveSettings();
+        if (Environment.ProcessPath is { } exe) Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false })?.Dispose();
         Application.Current.Shutdown();
     }
 
@@ -264,11 +274,11 @@ public partial class MainWindow : Window
         BannerUpdateBtn.IsEnabled = false;
         try
         {
-            await ApplyUpdateAsync(r, new Progress<double>(p => BannerText.Text = $"Téléchargement de la version {r.Version}… {p:P0}"));
+            await ApplyUpdateAsync(r, new Progress<double>(p => BannerText.Text = T("Downloading version {0}…", r.Version) + $" {p:P0}"));
         }
         catch (Exception ex)
         {
-            BannerText.Text = "La mise à jour a échoué : " + ex.Message;
+            BannerText.Text = T("The update failed: {0}", ex.Message);
             BannerUpdateBtn.IsEnabled = true;
         }
     }
@@ -290,7 +300,7 @@ public partial class MainWindow : Window
         var restore = _restoring && enc.Name == _settings.Encoder;
         var seq = ++_encoderChangeSeq;
 
-        SetStatus($"Lecture des presets de {enc.Name}…");
+        SetStatus(T("Reading the presets of {0}…", enc.Name));
         string[] presets;
         try { presets = await HandBrake.GetPresetsAsync(_hb.Path, enc.Name); }
         catch { presets = []; }
@@ -307,17 +317,18 @@ public partial class MainWindow : Window
 
         QSlider.Maximum = enc.MaxQuality;
         QSlider.Value = Math.Clamp(restore ? _settings.Quality : enc.DefaultQuality, 0, enc.MaxQuality);
-        QLabel.Text = $"{enc.QualityName} (0–{enc.MaxQuality}) — plus bas = meilleure qualité";
+        QLabel.Text = T("{0} (0–{1}) — lower = better quality", enc.QualityName, enc.MaxQuality);
 
         var info = $"{enc.Impl}";
-        info += presets.Length > 0 ? $"   ·   presets {presets[0]} → {presets[^1]} (du plus rapide au plus lent / efficace)" : "   ·   pas de preset";
-        info += enc.KeepsDynamicHdr switch
+        info += "   ·   " + (presets.Length > 0 ? T("presets {0} → {1} (from fastest to slowest / most efficient)", presets[0], presets[^1]) : T("no preset"));
+        var hdr = enc.KeepsDynamicHdr switch
         {
-            true => "   ·   HDR10, HDR10+ et Dolby Vision conservés",
-            null => "   ·   HDR10 conservé, Dolby Vision / HDR10+ non garantis",
-            _ when enc.IsMain && enc.Bits >= 10 => "   ·   HDR10 conservé, Dolby Vision / HDR10+ perdus",
-            _ => enc.IsMain ? "   ·   8-bit : HDR perdu" : "",
+            true => T("HDR10, HDR10+ and Dolby Vision kept"),
+            null => T("HDR10 kept, Dolby Vision / HDR10+ not guaranteed"),
+            _ when enc.IsMain && enc.Bits >= 10 => T("HDR10 kept, Dolby Vision / HDR10+ lost"),
+            _ => enc.IsMain ? T("8-bit: HDR lost") : "",
         };
+        if (hdr.Length > 0) info += "   ·   " + hdr;
         EncInfo.Text = info;
 
         AssignDestinations();
@@ -334,7 +345,7 @@ public partial class MainWindow : Window
     {
         if (_busy) return;
         var list = paths.ToList();
-        SetStatus("Recherche des vidéos…");
+        SetStatus(T("Looking for videos…"));
         var scan = await Task.Run(() => QueueScanner.Expand(list, History.SuccessfulOutputs()));
         var existing = new HashSet<string>(_queue.Select(q => q.SourcePath), StringComparer.OrdinalIgnoreCase);
         var added = scan.Files.Where(f => !existing.Contains(f)).Select(f => new QueueItem(f)).ToList();
@@ -348,11 +359,11 @@ public partial class MainWindow : Window
         AssignDestinations();
         UpdateQueueHeader();
 
-        var msg = added.Count == 0 ? "Aucune nouvelle vidéo trouvée" : $"{added.Count} fichier(s) ajouté(s)";
+        var msg = added.Count == 0 ? T("No new video found") : T("{0} file(s) added", added.Count);
         var already = scan.Files.Count - added.Count;
-        if (already > 0) msg += $", {already} déjà dans la file";
-        if (scan.SkippedSamples > 0) msg += $", {scan.SkippedSamples} sample(s) ignoré(s)";
-        if (scan.SkippedOutputs > 0) msg += $", {scan.SkippedOutputs} fichier(s) déjà encodé(s) ignoré(s)";
+        if (already > 0) msg += ", " + T("{0} already in the queue", already);
+        if (scan.SkippedSamples > 0) msg += ", " + T("{0} sample(s) skipped", scan.SkippedSamples);
+        if (scan.SkippedOutputs > 0) msg += ", " + T("{0} already encoded file(s) skipped", scan.SkippedOutputs);
         if (added.Count == 0) { SetIdle(msg + "."); return; }
 
         QueueList.SelectedItem = added[0];
@@ -408,7 +419,7 @@ public partial class MainWindow : Window
         if (!_settings.OnlineLookup || _settings.NamingMode != "template" || item.Online is not null) return;
         var rel = ReleaseName.Parse(Path.GetFileNameWithoutExtension(item.SourcePath), Path.GetFileName(Path.GetDirectoryName(item.SourcePath)));
         if (!rel.IsEpisode) return;
-        status($"recherche de « {rel.Title} » sur TVmaze…");
+        status(T("looking up “{0}” on TVmaze…", rel.Title));
         try { item.Online = await TvMaze.FindAsync(rel.Title, rel.Year, ct, preferAnime: rel.AnimeStyle); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch { }
@@ -444,17 +455,17 @@ public partial class MainWindow : Window
         else
         {
             var dur = _queue.Sum(q => q.Source?.Duration ?? 0);
-            QueueCountRun.Text = $"   ·   {_queue.Count} fichier(s)   ·   {Fmt.Size(_queue.Sum(q => q.Size))}" + (dur > 0 ? $"   ·   {Fmt.Dur(dur)}" : "");
+            QueueCountRun.Text = "   ·   " + T("{0} file(s)", _queue.Count) + $"   ·   {Fmt.Size(_queue.Sum(q => q.Size))}" + (dur > 0 ? $"   ·   {Fmt.Dur(dur)}" : "");
         }
         var todo = _queue.Count(q => q.Status is not (QueueStatus.Done or QueueStatus.Skipped or QueueStatus.Error));
-        EncodeBtn.Content = todo > 1 ? $"▶  Encoder la file ({todo})" : "▶  Lancer l'encodage";
+        EncodeBtn.Content = todo > 1 ? T("▶  Encode the queue ({0})", todo) : T("▶  Start encoding");
     }
 
     void QueueList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         var it = Selected;
         ReportList.ItemsSource = it?.Report ?? _noReport;
-        ReportTab.Header = it is null ? "  Rapport  " : $"  Rapport : {it.FileName}  ";
+        ReportTab.Header = "  " + (it is null ? T("Report") : T("Report: {0}", it.FileName)) + "  ";
         ShowDestination(it);
         ReportScroll.ScrollToTop();
         UpdatePreview();
@@ -477,9 +488,9 @@ public partial class MainWindow : Window
     {
         var dlg = new OpenFileDialog
         {
-            Title = "Ajouter des vidéos",
+            Title = T("Add videos"),
             Multiselect = true,
-            Filter = "Vidéos|" + string.Join(';', QueueScanner.VideoExtensions.Select(x => "*" + x)) + "|Tous les fichiers|*.*",
+            Filter = T("Videos") + "|" + string.Join(';', QueueScanner.VideoExtensions.Select(x => "*" + x)) + "|" + T("All files") + "|*.*",
         };
         if (Directory.Exists(_settings.SrcDir)) dlg.InitialDirectory = _settings.SrcDir;
         if (dlg.ShowDialog(this) == true) await AddPathsAsync(dlg.FileNames);
@@ -489,7 +500,7 @@ public partial class MainWindow : Window
     {
         var dlg = new OpenFolderDialog
         {
-            Title = "Dossier de la série (sous-dossiers compris) — plusieurs dossiers possibles",
+            Title = T("Series folder (subfolders included) — several folders allowed"),
             Multiselect = true,
         };
         if (Directory.Exists(_settings.SrcDir)) dlg.InitialDirectory = _settings.SrcDir;
@@ -511,7 +522,7 @@ public partial class MainWindow : Window
         _queue.Clear();
         UpdateQueueHeader();
         UpdatePreview();
-        SetIdle("File d'attente vidée.");
+        SetIdle(T("Queue cleared."));
     }
 
     // ====================================================================== commande
@@ -535,6 +546,7 @@ public partial class MainWindow : Window
             Chapters = ChaptersChk.IsChecked == true,
             ExtraArgs = ExtraBox.Text,
             MaxHeight = OutputMaxHeight,
+            DropDolbyVision = src is { HasDolbyVision: true, KeepableDolbyVision: false },
             AudioTracks = src?.AudioTracks.Where(t => t.Selected).Select(t => t.Index).ToList(),
             SubtitleTracks = src?.SubtitleTracks.Where(t => t.Selected).Select(t => t.Index).ToList(),
             DefaultSubIndex = TrackSelection.DefaultSubPosition(keptSubs),
@@ -545,7 +557,7 @@ public partial class MainWindow : Window
     {
         if (!_ready) return;
         CmdBox.Text = Selected is { } it ? "HandBrakeCLI " + EncodeOptions.Display(BuildOptions(it).BuildArgs())
-                    : _queue.Count == 0 ? "(ajoutez un film ou le dossier d'une série)" : "(sélectionnez un fichier de la file)";
+                    : _queue.Count == 0 ? T("(add a movie or a series folder)") : T("(select a file in the queue)");
     }
 
     void Option_Changed(object sender, RoutedEventArgs e) => UpdatePreview();
@@ -658,12 +670,12 @@ public partial class MainWindow : Window
             for (var i = 0; i < items.Count; i++)
             {
                 cur = items[i];
-                cur.SetStatus(QueueStatus.Analyzing, "Analyse…");
+                cur.SetStatus(QueueStatus.Analyzing, T("Analyzing…"));
                 cur.Report.Clear();
                 cur.Progress = 0;
                 cur.Result = "";
                 var rep = new Reporter(cur.Report);
-                var label = items.Count > 1 ? $"Analyse {i + 1}/{items.Count} · {cur.FileName}" : $"Analyse · {cur.FileName}";
+                var label = items.Count > 1 ? T("Analysis {0}/{1}", i + 1, items.Count) + $" · {cur.FileName}" : T("Analysis") + $" · {cur.FileName}";
                 SetStatus(label);
 
                 AnalysisResult res;
@@ -675,7 +687,7 @@ public partial class MainWindow : Window
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
-                    rep.Error("Erreur pendant l'analyse : " + ex.Message);
+                    rep.Error(T("Error during the analysis: {0}", ex.Message));
                     res = new AnalysisResult(rep.Errors, rep.Warnings, null, false);
                 }
                 cur.Source = res.Source;
@@ -685,17 +697,17 @@ public partial class MainWindow : Window
             }
             cur = null;
             AssignDestinations(); // gère les noms identiques entre fichiers analysés
-            SetIdle((prefix is null ? "" : prefix + "   ·   ") + "Analyse : " + Describe(items));
+            SetIdle((prefix is null ? "" : prefix + "   ·   ") + T("Analysis: {0}", Describe(items)));
             return true;
         }
         catch (OperationCanceledException)
         {
             if (cur is not null)
             {
-                cur.SetStatus(QueueStatus.Pending, "Analyse annulée");
-                cur.Report.Add(new ReportItem(Level.Warn, "Analyse annulée"));
+                cur.SetStatus(QueueStatus.Pending, T("Analysis cancelled"));
+                cur.Report.Add(new ReportItem(Level.Warn, T("Analysis cancelled")));
             }
-            SetIdle("Analyse annulée.");
+            SetIdle(T("Analysis cancelled."));
             return false;
         }
         finally
@@ -711,39 +723,40 @@ public partial class MainWindow : Window
 
     static void ApplyAnalysis(QueueItem item, AnalysisResult res, Reporter rep)
     {
-        rep.Head("Résultat");
+        rep.Head(T("Result"));
         if (res.Errors > 0)
         {
-            rep.Error($"{res.Errors} erreur(s), {res.Warnings} avertissement(s) : fichier ignoré à l'encodage");
-            item.SetStatus(QueueStatus.Error, $"✖ {res.Errors} erreur{(res.Errors > 1 ? "s" : "")}");
+            rep.Error(T("{0} error(s), {1} warning(s): file skipped when encoding", res.Errors, res.Warnings));
+            item.SetStatus(QueueStatus.Error, "✖ " + T("{0} error(s)", res.Errors));
         }
         else if (res.DestinationExists)
         {
-            rep.Info("Déjà encodé : fichier ignoré");
-            item.SetStatus(QueueStatus.Skipped, "Déjà encodé");
+            rep.Info(T("Already encoded: file skipped"));
+            item.SetStatus(QueueStatus.Skipped, T("Already encoded"));
         }
         else if (res.Warnings > 0)
         {
-            rep.Warn($"{res.Warnings} avertissement(s) : encodage possible après confirmation");
-            item.SetStatus(QueueStatus.Warning, $"⚠ {res.Warnings} avertissement{(res.Warnings > 1 ? "s" : "")}");
+            rep.Warn(T("{0} warning(s): encoding possible after confirmation", res.Warnings));
+            item.SetStatus(QueueStatus.Warning, "⚠ " + T("{0} warning(s)", res.Warnings));
         }
         else
         {
-            rep.Ok("Tout est bon, prêt à encoder");
-            item.SetStatus(QueueStatus.Ready, "✔ Prêt");
+            rep.Ok(T("All good, ready to encode"));
+            item.SetStatus(QueueStatus.Ready, "✔ " + T("Ready"));
         }
     }
 
     static string Describe(IEnumerable<QueueItem> items)
     {
         var l = items.ToList();
+        int Count(QueueStatus s) => l.Count(q => q.Status == s);
+        int ready = Count(QueueStatus.Ready), warned = Count(QueueStatus.Warning), errors = Count(QueueStatus.Error), skipped = Count(QueueStatus.Skipped);
         var parts = new List<string>();
-        void Add(int n, string what) { if (n > 0) parts.Add($"{n} {what}"); }
-        Add(l.Count(q => q.Status == QueueStatus.Ready), "prêt(s)");
-        Add(l.Count(q => q.Status == QueueStatus.Warning), "avec avertissement(s)");
-        Add(l.Count(q => q.Status == QueueStatus.Error), "en erreur");
-        Add(l.Count(q => q.Status == QueueStatus.Skipped), "déjà encodé(s)");
-        return parts.Count > 0 ? string.Join(", ", parts) + "." : "rien à signaler.";
+        if (ready > 0) parts.Add(T("{0} ready", ready));
+        if (warned > 0) parts.Add(T("{0} with warning(s)", warned));
+        if (errors > 0) parts.Add(T("{0} with errors", errors));
+        if (skipped > 0) parts.Add(T("{0} already encoded", skipped));
+        return parts.Count > 0 ? string.Join(", ", parts) + "." : T("nothing to report.");
     }
 
     // ====================================================================== encodage
@@ -754,7 +767,7 @@ public partial class MainWindow : Window
         var todo = _queue.Where(q => q.Status != QueueStatus.Done).ToList();
         if (todo.Count == 0)
         {
-            MessageBox.Show(this, _queue.Count == 0 ? "Ajoutez d'abord un film, des fichiers ou le dossier d'une série." : "Tous les fichiers de la file sont déjà encodés.",
+            MessageBox.Show(this, _queue.Count == 0 ? T("First add a movie, some files or a series folder.") : T("All the files in the queue are already encoded."),
                 AppTitle, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -766,23 +779,23 @@ public partial class MainWindow : Window
         int warned = run.Count(q => q.Status == QueueStatus.Warning);
         if (run.Count == 0)
         {
-            MessageBox.Show(this, $"Rien à encoder : {errors} fichier(s) en erreur, {skipped} déjà encodé(s).\nConsultez le rapport de chaque fichier.",
+            MessageBox.Show(this, T("Nothing to encode: {0} file(s) with errors, {1} already encoded.\nSee the report of each file.", errors, skipped),
                 AppTitle, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         if (run.Count > 1 || warned > 0 || errors > 0 || skipped > 0)
         {
-            var sb = new StringBuilder($"{run.Count} fichier(s) à encoder ({Fmt.Size(run.Sum(q => q.Size))}, {Fmt.Dur(run.Sum(q => q.Source?.Duration ?? 0))} de vidéo).\n");
-            if (warned > 0) sb.Append($"\n⚠  {warned} avec avertissement(s) : voir leur rapport");
-            if (errors > 0) sb.Append($"\n✖  {errors} en erreur : ignoré(s)");
-            if (skipped > 0) sb.Append($"\n•  {skipped} déjà encodé(s) : ignoré(s)");
+            var sb = new StringBuilder(T("{0} file(s) to encode ({1}, {2} of video).", run.Count, Fmt.Size(run.Sum(q => q.Size)), Fmt.Dur(run.Sum(q => q.Source?.Duration ?? 0))) + "\n");
+            if (warned > 0) sb.Append("\n⚠  " + T("{0} with warning(s): see their report", warned));
+            if (errors > 0) sb.Append("\n✖  " + T("{0} with errors: skipped", errors));
+            if (skipped > 0) sb.Append("\n•  " + T("{0} already encoded: skipped", skipped));
             foreach (var g in run.GroupBy(q => Path.GetPathRoot(q.DestPath) ?? "", StringComparer.OrdinalIgnoreCase))
             {
                 var free = Native.FreeSpace(Path.GetDirectoryName(g.First().DestPath) ?? g.Key);
                 var need = g.Sum(q => q.Size) * 0.5;
-                if (free >= 0 && free < need) sb.Append($"\n⚠  Espace peut-être insuffisant sur {g.Key} : {Fmt.Size(free)} libres pour ~{Fmt.Size(need)} estimés");
+                if (free >= 0 && free < need) sb.Append("\n⚠  " + T("Maybe not enough space on {0}: {1} free for ~{2} estimated", g.Key, Fmt.Size(free), Fmt.Size(need)));
             }
-            sb.Append("\n\nLancer l'encodage ?");
+            sb.Append("\n\n" + T("Start encoding?"));
             if (MessageBox.Show(this, sb.ToString(), AppTitle, MessageBoxButton.YesNo, warned > 0 ? MessageBoxImage.Warning : MessageBoxImage.Question) != MessageBoxResult.Yes)
                 return;
         }
@@ -840,13 +853,12 @@ public partial class MainWindow : Window
         }
 
         var remaining = run.Count(q => q.IsRunnable || q.Status == QueueStatus.Cancelled);
-        var msg = cancelled ? $"Encodage annulé après {Fmt.Dur(_batchWatch.Elapsed.TotalSeconds)}"
-                            : $"Terminé en {Fmt.Dur(_batchWatch.Elapsed.TotalSeconds)}";
-        msg += $" : {done} encodé(s)";
-        if (failed > 0) msg += $", {failed} en échec";
-        if (noGain > 0) msg += $", {noGain} ignoré(s) faute de gain";
-        if (remaining > 0) msg += $", {remaining} non traité(s)";
-        if (saved > 0) msg += $"   ·   {Fmt.Size(saved)} économisés";
+        var elapsed = Fmt.Dur(_batchWatch.Elapsed.TotalSeconds);
+        var msg = (cancelled ? T("Encoding cancelled after {0}", elapsed) : T("Finished in {0}", elapsed)) + T(": ") + T("{0} encoded", done);
+        if (failed > 0) msg += ", " + T("{0} failed", failed);
+        if (noGain > 0) msg += ", " + T("{0} skipped for lack of gain", noGain);
+        if (remaining > 0) msg += ", " + T("{0} not processed", remaining);
+        if (saved > 0) msg += "   ·   " + T("{0} saved", Fmt.Size(saved));
         SetIdle(msg + ".");
         Progress.Value = cancelled ? 0 : 100;
         Taskbar.ProgressState = failed > 0 ? TaskbarItemProgressState.Error : TaskbarItemProgressState.None;
@@ -862,7 +874,7 @@ public partial class MainWindow : Window
     {
         if (_hb is null || _ffprobe is null || item.Source is not { } src) return true;
         var opts = BuildOptions(item);
-        item.SetStatus(QueueStatus.Encoding, "Estimation…");
+        item.SetStatus(QueueStatus.Encoding, T("Estimating…"));
         Taskbar.ProgressState = TaskbarItemProgressState.Indeterminate;
         GainEstimate? est;
         try
@@ -871,7 +883,7 @@ public partial class MainWindow : Window
         }
         catch (OperationCanceledException)
         {
-            item.SetStatus(QueueStatus.Cancelled, "Annulé");
+            item.SetStatus(QueueStatus.Cancelled, T("Cancelled"));
             return false;
         }
         catch
@@ -880,15 +892,15 @@ public partial class MainWindow : Window
         }
 
         var rep = new Reporter(item.Report);
-        rep.Head("Estimation avant encodage");
+        rep.Head(T("Estimate before encoding"));
         if (est is null)
         {
-            rep.Info("Estimation impossible (fichier trop court ou extraits illisibles) : encodage lancé sans estimation");
+            rep.Info(T("Estimate not possible (file too short or unreadable samples): encoding started without an estimate"));
             return true;
         }
         var min = MinGainPercent / 100.0;
-        var text = $"Taille estimée : {Fmt.Size(est.PredictedSize)} au lieu de {Fmt.Size(src.Size)} ({-est.Gain:+0%;-0%})   ·   " +
-                   $"vidéo ×{est.VideoRatio:N2} sur {est.Samples} extraits, en {Fmt.Dur(est.Elapsed.TotalSeconds)}";
+        var text = T("Estimated size: {0} instead of {1} ({2:+0%;-0%})", Fmt.Size(est.PredictedSize), Fmt.Size(src.Size), -est.Gain) + "   ·   " +
+                   T("video ×{0:N2} on {1} samples, in {2}", est.VideoRatio, est.Samples, Fmt.Dur(est.Elapsed.TotalSeconds));
         item.Result = $"≈ {-est.Gain:+0%;-0%}";
         if (est.Gain >= min)
         {
@@ -897,20 +909,20 @@ public partial class MainWindow : Window
         }
 
         var advice = OutputNaming.OutputSize(src.Width, src.Height, 1080).Height < src.Height && OutputMaxHeight == 0
-            ? "essayez « Résolution : 1080p max » (idéal pour les vieux films en « faux 4K ») ou une qualité CRF plus élevée"
-            : "essayez une qualité CRF plus élevée, ou gardez la source";
-        rep.Warn($"{text} — gain inférieur au minimum de {MinGainPercent} %");
+            ? T("try “Resolution: 1080p max” (ideal for old movies in “fake 4K”) or a higher CRF value")
+            : T("try a higher CRF value, or keep the source");
+        rep.Warn(text + " — " + T("gain below the {0} % minimum", MinGainPercent));
         if (interactive)
         {
             var answer = MessageBox.Show(this,
-                $"{item.FileName}\n\nTaille estimée : {Fmt.Size(est.PredictedSize)} pour une source de {Fmt.Size(src.Size)} ({-est.Gain:+0%;-0%}).\n" +
-                $"C'est moins que le gain minimum de {MinGainPercent} % : la source est probablement déjà très compressée, ou bruitée.\n\n" +
-                $"Conseil : {advice}.\n\nEncoder quand même ?",
+                item.FileName + "\n\n" +
+                T("Estimated size: {0} for a {1} source ({2:+0%;-0%}).\nThat is less than the {3} % minimum gain: the source is probably already highly compressed, or noisy.\n\nTip: {4}.\n\nEncode anyway?",
+                  Fmt.Size(est.PredictedSize), Fmt.Size(src.Size), -est.Gain, MinGainPercent, advice),
                 AppTitle, MessageBoxButton.YesNo, MessageBoxImage.Warning);
-            if (answer == MessageBoxResult.Yes) { rep.Info("Encodage lancé malgré tout, à votre demande"); return true; }
+            if (answer == MessageBoxResult.Yes) { rep.Info(T("Encoding started anyway, at your request")); return true; }
         }
-        rep.Info($"Fichier ignoré — {advice}");
-        item.SetStatus(QueueStatus.Skipped, $"Ignoré : gain ≈ {est.Gain:P0}");
+        rep.Info(T("File skipped — {0}", advice));
+        item.SetStatus(QueueStatus.Skipped, T("Skipped: gain ≈ {0:P0}", est.Gain));
         History.Append(new HistoryEntry
         {
             Date = DateTime.Now, Result = "skipped", SourcePath = item.SourcePath, OutputPath = item.DestPath, Encoder = opts.Encoder?.Name ?? "",
@@ -936,7 +948,7 @@ public partial class MainWindow : Window
             Audio = opts.AllAudio ? src.AudioCount : opts.AudioTracks?.Count ?? Math.Min(1, src.AudioCount),
             Subtitles = opts.AllSubs ? src.SupportedSubtitleCount : src.SubtitleTracks.Count(t => t.Selected && t.Supported),
             Chapters = opts.Chapters ? src.ChapterCount : 0,
-            Hdr = src.IsHdr && tenBit, DolbyVision = src.HasDolbyVision && tenBit, Hdr10Plus = src.HasHdr10Plus && tenBit,
+            Hdr = src.IsHdr && tenBit, DolbyVision = src.KeepableDolbyVision && tenBit, Hdr10Plus = src.HasHdr10Plus && tenBit,
         };
 
         var args = opts.BuildArgs();
@@ -953,10 +965,10 @@ public partial class MainWindow : Window
 
         _outQ.Clear();
         _errQ.Clear();
-        item.SetStatus(QueueStatus.Encoding, "Démarrage…");
+        item.SetStatus(QueueStatus.Encoding, T("Starting…"));
         _lastAverageFps = 0;
         item.Progress = 0;
-        SetStatus($"{ItemPrefix()}démarrage de HandBrake (scan de la source)…");
+        SetStatus(ItemPrefix() + T("starting HandBrake (scanning the source)…"));
         if (_currentIndex == 0) Taskbar.ProgressState = TaskbarItemProgressState.Indeterminate;
         _itemWatch.Restart();
         _timer.Start();
@@ -969,7 +981,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             exitCode = -1;
-            _errQ.Enqueue("Impossible de lancer HandBrakeCLI : " + ex.Message);
+            _errQ.Enqueue(T("Cannot start HandBrakeCLI: {0}", ex.Message));
         }
         finally
         {
@@ -994,12 +1006,12 @@ public partial class MainWindow : Window
 
         if (ct.IsCancellationRequested)
         {
-            item.SetStatus(QueueStatus.Cancelled, "Annulé");
+            item.SetStatus(QueueStatus.Cancelled, T("Cancelled"));
             item.Progress = 0;
             entry.Result = "cancelled";
             History.Append(entry);
             if (File.Exists(dst) &&
-                MessageBox.Show(this, $"Encodage annulé.\n\nSupprimer le fichier partiel ?\n{dst}\n\n(s'il est conservé, il sera considéré comme « déjà encodé »)",
+                MessageBox.Show(this, T("Encoding cancelled.\n\nDelete the partial file?\n{0}\n\n(if kept, it will be considered “already encoded”)", dst),
                     AppTitle, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             {
                 try { File.Delete(dst); } catch { }
@@ -1010,11 +1022,11 @@ public partial class MainWindow : Window
         var rep = new Reporter(item.Report);
         if (exitCode != 0)
         {
-            rep.Head("Encodage");
-            rep.Error($"HandBrake a échoué (code {exitCode}) après {elapsed} — voir l'onglet « Journal HandBrake »");
+            rep.Head(T("Encoding"));
+            rep.Error(T("HandBrake failed (code {0}) after {1} — see the “HandBrake log” tab", exitCode, elapsed));
             // un fichier partiel serait pris pour « déjà encodé » au prochain passage
-            try { if (File.Exists(dst)) { File.Delete(dst); rep.Info("Fichier partiel supprimé"); } } catch { }
-            item.SetStatus(QueueStatus.Failed, $"✖ Échec (code {exitCode})");
+            try { if (File.Exists(dst)) { File.Delete(dst); rep.Info(T("Partial file deleted")); } } catch { }
+            item.SetStatus(QueueStatus.Failed, "✖ " + T("Failed (code {0})", exitCode));
             item.Progress = 0;
             entry.Result = "failed";
             History.Append(entry);
@@ -1022,8 +1034,8 @@ public partial class MainWindow : Window
         }
 
         item.Progress = 100;
-        item.SetStatus(QueueStatus.Encoding, "Vérification…");
-        SetStatus($"{ItemPrefix()}vérification du fichier encodé…");
+        item.SetStatus(QueueStatus.Encoding, T("Checking…"));
+        SetStatus(ItemPrefix() + T("checking the encoded file…"));
         entry.OutputHdr = await OutputVerifier.VerifyAsync(expect, _ffprobe, item.LogPath, rep);
         try
         {
@@ -1035,19 +1047,19 @@ public partial class MainWindow : Window
 
         if (rep.Errors > 0)
         {
-            rep.Warn("Le fichier produit semble incorrect : supprimez-le ou cochez « Écraser » pour le refaire");
-            item.SetStatus(QueueStatus.Failed, "⚠ Sortie suspecte");
+            rep.Warn(T("The output file seems incorrect: delete it or check “Overwrite” to redo it"));
+            item.SetStatus(QueueStatus.Failed, "⚠ " + T("Suspicious output"));
             entry.Result = "suspect";
             History.Append(entry);
             return QueueStatus.Failed;
         }
-        item.SetStatus(QueueStatus.Done, rep.Warnings > 0 ? $"✔ Fait (⚠ {rep.Warnings})" : $"✔ Fait en {elapsed}");
+        item.SetStatus(QueueStatus.Done, "✔ " + (rep.Warnings > 0 ? T("Done") + $" (⚠ {rep.Warnings})" : T("Done in {0}", elapsed)));
         entry.Result = rep.Warnings > 0 ? "warning" : "ok";
         History.Append(entry);
         return QueueStatus.Done;
     }
     string ItemPrefix() =>
-        (_currentTotal > 1 ? $"Fichier {_currentIndex + 1}/{_currentTotal} · " : "") + (_stopAfterCurrent ? "(arrêt après ce fichier) · " : "");
+        (_currentTotal > 1 ? T("File {0}/{1}", _currentIndex + 1, _currentTotal) + " · " : "") + (_stopAfterCurrent ? T("(stopping after this file)") + " · " : "");
 
     /// <summary>Vide les files de sortie de HandBrake : progression → barres, le reste → journal.</summary>
     void PumpEncoderOutput()
@@ -1059,8 +1071,8 @@ public partial class MainWindow : Window
             if (line.TrimStart().StartsWith("Encoding: task")) last = line;
             else if (line.Contains("Muxing"))
             {
-                SetStatus($"{ItemPrefix()}finalisation du fichier (muxing)…");
-                _current?.SetStatus(QueueStatus.Encoding, "Finalisation…");
+                SetStatus(ItemPrefix() + T("finalizing the file (muxing)…"));
+                _current?.SetStatus(QueueStatus.Encoding, T("Finalizing…"));
             }
             else if (line.Trim().Length > 0) { sb.AppendLine(line); _log?.WriteLine(line); }
         }
@@ -1079,18 +1091,19 @@ public partial class MainWindow : Window
         var pct = Math.Clamp(double.Parse(m.Groups[3].Value, Fmt.Inv), 0, 100);
         var overall = (_currentIndex + pct / 100) / Math.Max(1, _currentTotal);
         _current.Progress = pct;
-        _current.SetStatus(QueueStatus.Encoding, $"Encodage {pct:N0} %");
+        _current.SetStatus(QueueStatus.Encoding, T("Encoding {0:N0} %", pct));
         Progress.Value = overall * 100;
         Taskbar.ProgressState = TaskbarItemProgressState.Normal;
         Taskbar.ProgressValue = overall;
 
         var text = $"{ItemPrefix()}{pct:N1} %";
-        if (int.Parse(m.Groups[2].Value) > 1) text += $" (passe {m.Groups[1].Value}/{m.Groups[2].Value})";
+        if (int.Parse(m.Groups[2].Value) > 1) text += " " + T("(pass {0}/{1})", m.Groups[1].Value, m.Groups[2].Value);
         if (m.Groups[5].Success) _lastAverageFps = double.Parse(m.Groups[5].Value, Fmt.Inv);
         if (m.Groups[4].Success)
-            text += $"   ·   {m.Groups[4].Value} i/s (moy. {m.Groups[5].Value})   ·   reste {m.Groups[6].Value}h{m.Groups[7].Value}m{m.Groups[8].Value}s";
-        text += $"   ·   écoulé {Fmt.Dur(_itemWatch.Elapsed.TotalSeconds)}";
-        if (_currentTotal > 1) text += $"   ·   file : {overall:P0}";
+            text += "   ·   " + T("{0} fps (avg {1})", m.Groups[4].Value, m.Groups[5].Value) + "   ·   " +
+                    T("{0} left", $"{m.Groups[6].Value}h{m.Groups[7].Value}m{m.Groups[8].Value}s");
+        text += "   ·   " + T("{0} elapsed", Fmt.Dur(_itemWatch.Elapsed.TotalSeconds));
+        if (_currentTotal > 1) text += "   ·   " + T("queue: {0:P0}", overall);
         SetStatus(text);
         Title = _currentTotal > 1 ? $"[{_currentIndex + 1}/{_currentTotal}] {pct:N0} % — {AppTitle}" : $"{pct:N0} % — {AppTitle}";
     }
@@ -1112,20 +1125,19 @@ public partial class MainWindow : Window
 
     static string Summarize(IReadOnlyList<TrackInfo>? tracks, bool all, bool audio)
     {
-        var everything = audio ? "toutes" : "tous";
-        if (tracks is null) return all ? everything : audio ? "1re piste" : "aucun";
-        if (tracks.Count == 0) return "aucune piste";
-        if (all) return $"{everything} ({tracks.Count})   {Langs(tracks)}";
+        if (tracks is null) return all ? T("all tracks") : audio ? T("1st track") : T("none kept");
+        if (tracks.Count == 0) return T("no tracks");
+        if (all) return T("all ({0})", tracks.Count) + "   " + Langs(tracks);
         var kept = tracks.Where(t => t.Selected).ToList();
-        if (kept.Count == 0) return audio ? "aucune — pas de son !" : "aucun";
-        return $"{kept.Count} sur {tracks.Count}   {Langs(kept)}";
+        if (kept.Count == 0) return audio ? T("none — no sound!") : T("none kept");
+        return T("{0} out of {1}", kept.Count, tracks.Count) + "   " + Langs(kept);
     }
 
     static string Langs(IReadOnlyCollection<TrackInfo> tracks)
     {
         var s = string.Join(" · ", tracks.GroupBy(t => Lang.Badge(t.Language)).Select(g => g.Count() > 1 ? $"{g.Key} ×{g.Count()}" : g.Key));
         var forced = tracks.Count(t => t.IsForced);
-        return forced > 0 ? $"{s}  (dont {forced} forcé{(forced > 1 ? "s" : "")})" : s;
+        return forced > 0 ? s + "  " + T("(including {0} forced)", forced) : s;
     }
 
     void ChooseTracks_Click(object sender, RoutedEventArgs e)
@@ -1133,7 +1145,7 @@ public partial class MainWindow : Window
         if (_busy) return;
         if (TracksItem is not { Source: { } src } item)
         {
-            SetIdle("Ajoutez d'abord un fichier : ses pistes sont lues pendant l'analyse.");
+            SetIdle(T("First add a file: its tracks are read during the analysis."));
             return;
         }
         var others = _queue.Count(q => q != item && q.Source is not null && q.Status is not (QueueStatus.Done or QueueStatus.Encoding));
@@ -1147,12 +1159,12 @@ public partial class MainWindow : Window
         _audioTemplate = TrackSelection.Capture(src.AudioTracks);
         _subTemplate = TrackSelection.Capture(src.SubtitleTracks);
 
-        var msg = $"Pistes mises à jour pour {item.FileName}";
+        var msg = T("Tracks updated for {0}", item.FileName);
         if (dlg.ApplyToAll)
         {
             var (applied, byPosition) = ApplyTracksToQueue(item);
-            msg = $"Pistes appliquées à {applied + 1} fichier(s)" +
-                  (byPosition > 0 ? $" — {byPosition} par position (pistes différentes du modèle : vérifiez-les)" : "");
+            msg = T("Tracks applied to {0} file(s)", applied + 1) +
+                  (byPosition > 0 ? " — " + T("{0} by position (tracks differ from the model: check them)", byPosition) : "");
         }
         SetIdle(msg + ".");
         AssignDestinations(); // les langues gardées font partie du nom au format Radarr
@@ -1182,7 +1194,7 @@ public partial class MainWindow : Window
     async void Analyze_Click(object sender, RoutedEventArgs e)
     {
         var items = _queue.Where(q => q.Status is not (QueueStatus.Done or QueueStatus.Encoding)).ToList();
-        if (items.Count == 0) { SetIdle(_queue.Count == 0 ? "Ajoutez d'abord un film ou le dossier d'une série." : "Rien à analyser."); return; }
+        if (items.Count == 0) { SetIdle(_queue.Count == 0 ? T("First add a movie or a series folder.") : T("Nothing to analyze.")); return; }
         await AnalyzeItemsAsync(items);
     }
 
@@ -1197,15 +1209,12 @@ public partial class MainWindow : Window
             if (remaining > 0 && !_stopAfterCurrent)
             {
                 var r = MessageBox.Show(this,
-                    "Arrêter l'encodage ?\n\n" +
-                    "Oui : arrêter maintenant (le fichier en cours est interrompu)\n" +
-                    $"Non : terminer le fichier en cours, puis s'arrêter ({remaining} fichier(s) restant(s) non encodé(s))\n" +
-                    "Annuler : continuer",
+                    T("Stop encoding?\n\nYes: stop now (the current file is interrupted)\nNo: finish the current file, then stop ({0} remaining file(s) not encoded)\nCancel: continue", remaining),
                     AppTitle, MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-                if (r == MessageBoxResult.No) { _stopAfterCurrent = true; SetStatus($"{ItemPrefix()}l'encodage s'arrêtera après ce fichier."); }
+                if (r == MessageBoxResult.No) { _stopAfterCurrent = true; SetStatus(ItemPrefix() + T("encoding will stop after this file.")); }
                 if (r != MessageBoxResult.Yes) return;
             }
-            else if (MessageBox.Show(this, "Arrêter l'encodage en cours ?", AppTitle, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            else if (MessageBox.Show(this, T("Stop the current encode?"), AppTitle, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
                 return;
         }
         _cts?.Cancel();
@@ -1216,7 +1225,7 @@ public partial class MainWindow : Window
         if (Selected is not { } it) return;
         var dlg = new SaveFileDialog
         {
-            Title = "Fichier de destination",
+            Title = T("Destination file"),
             Filter = "Matroska (*.mkv)|*.mkv",
             DefaultExt = "mkv",
             OverwritePrompt = false,
@@ -1234,21 +1243,21 @@ public partial class MainWindow : Window
     void CopyCmd_Click(object sender, RoutedEventArgs e)
     {
         Clipboard.SetText(CmdBox.Text);
-        SetStatus("Commande copiée dans le presse-papiers.");
+        SetStatus(T("Command copied to the clipboard."));
     }
 
     void CopyReport_Click(object sender, RoutedEventArgs e)
     {
         if (Selected is not { } it) return;
         Clipboard.SetText((it.FileName + Environment.NewLine + string.Join(Environment.NewLine, it.Report.Select(r => r.ToString()))).Trim());
-        SetStatus("Rapport copié dans le presse-papiers.");
+        SetStatus(T("Report copied to the clipboard."));
     }
 
     void OpenOut_Click(object sender, RoutedEventArgs e)
     {
         var dst = Selected?.DestPath ?? _queue.FirstOrDefault()?.DestPath;
         if (!string.IsNullOrEmpty(dst) && !Shell.Reveal(dst))
-            MessageBox.Show(this, "Le dossier de sortie n'existe pas encore.", AppTitle);
+            MessageBox.Show(this, T("The output folder does not exist yet."), AppTitle);
     }
 
     void OpenLog_Click(object sender, RoutedEventArgs e)
@@ -1279,7 +1288,7 @@ public partial class MainWindow : Window
     {
         if (_encoding)
         {
-            if (MessageBox.Show(this, "Un encodage est en cours. L'arrêter et quitter ?", AppTitle, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            if (MessageBox.Show(this, T("An encode is in progress. Stop it and quit?"), AppTitle, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             {
                 e.Cancel = true;
                 return;

@@ -11,10 +11,10 @@ public static class Fmt
     public static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     public static string Size(double b) =>
-        b >= 1L << 40 ? $"{b / (1L << 40):N2} To" :
-        b >= 1 << 30 ? $"{b / (1 << 30):N2} Go" :
-        b >= 1 << 20 ? $"{b / (1 << 20):N1} Mo" :
-        $"{b / 1024:N0} Ko";
+        b >= 1L << 40 ? $"{b / (1L << 40):N2} {T("TB")}" :
+        b >= 1 << 30 ? $"{b / (1 << 30):N2} {T("GB")}" :
+        b >= 1 << 20 ? $"{b / (1 << 20):N1} {T("MB")}" :
+        $"{b / 1024:N0} {T("KB")}";
 
     public static string Dur(double seconds)
     {

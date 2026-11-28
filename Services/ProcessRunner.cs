@@ -25,7 +25,7 @@ public static class ProcessRunner
     /// <summary>Lance un processus et capture toute sa sortie.</summary>
     public static async Task<ProcessResult> RunAsync(string exe, IEnumerable<string> args, TimeSpan timeout, CancellationToken ct = default)
     {
-        using var p = Process.Start(Psi(exe, args)) ?? throw new InvalidOperationException($"Impossible de lancer {exe}");
+        using var p = Process.Start(Psi(exe, args)) ?? throw new InvalidOperationException(T("Cannot start {0}", exe));
         var outTask = p.StandardOutput.ReadToEndAsync();
         var errTask = p.StandardError.ReadToEndAsync();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -52,7 +52,7 @@ public static class ProcessRunner
     public static async Task<int> RunStreamingAsync(string exe, IEnumerable<string> args, Action<string> onOut, Action<string> onErr,
                                                     bool lowPriority, CancellationToken ct)
     {
-        using var p = Process.Start(Psi(exe, args)) ?? throw new InvalidOperationException($"Impossible de lancer {exe}");
+        using var p = Process.Start(Psi(exe, args)) ?? throw new InvalidOperationException(T("Cannot start {0}", exe));
         if (lowPriority)
         {
             try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }

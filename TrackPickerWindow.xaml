@@ -1,7 +1,8 @@
 <Window x:Class="AV1Encod.TrackPickerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Choisir les pistes" Width="1040" Height="680" MinWidth="760" MinHeight="460"
+        xmlns:l="clr-namespace:AV1Encod"
+        Title="{l:T 'Choose tracks'}" Width="1040" Height="680" MinWidth="760" MinHeight="460"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="CanResizeWithGrip" Icon="Assets/app.ico"
         Background="{StaticResource BgBrush}" FontFamily="Segoe UI" FontSize="13">
     <Window.Resources>
@@ -121,10 +122,10 @@
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal">
                         <Border Style="{StaticResource Chip}" Background="#DCFCE7" Visibility="{Binding IsDefault, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="défaut" FontSize="11" Foreground="#166534"/>
+                            <TextBlock Text="{l:T 'default'}" FontSize="11" Foreground="#166534"/>
                         </Border>
                         <Border Style="{StaticResource Chip}" Background="#FEF3C7" Visibility="{Binding IsForced, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="forcé" FontSize="11" Foreground="#92400E"/>
+                            <TextBlock Text="{l:T 'forced'}" FontSize="11" Foreground="#92400E"/>
                         </Border>
                         <Border Style="{StaticResource Chip}" Background="#FEE2E2" Visibility="{Binding HasWarning, Converter={StaticResource BoolToVis}}">
                             <TextBlock Text="{Binding WarningText}" FontSize="11" Foreground="#991B1B"/>
@@ -176,7 +177,7 @@
         </Grid.RowDefinitions>
 
         <StackPanel Margin="2,0,2,14">
-            <TextBlock Text="Pistes à garder" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
+            <TextBlock Text="{l:T 'Tracks to keep'}" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
             <TextBlock x:Name="FileText" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
         </StackPanel>
 
@@ -192,8 +193,8 @@
 
         <DockPanel Grid.Row="2" Margin="0,14,0,0">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Content="Annuler" IsCancel="True" Margin="0,0,8,0" MinWidth="96"/>
-                <Button x:Name="OkBtn" Content="Valider" IsDefault="True" Style="{StaticResource BtnPrimary}" MinWidth="110" Click="Ok_Click"/>
+                <Button Content="{l:T 'Cancel'}" IsCancel="True" Margin="0,0,8,0" MinWidth="96"/>
+                <Button x:Name="OkBtn" Content="{l:T 'OK'}" IsDefault="True" Style="{StaticResource BtnPrimary}" MinWidth="110" Click="Ok_Click"/>
             </StackPanel>
             <CheckBox x:Name="ApplyAllChk" VerticalAlignment="Center" VerticalContentAlignment="Center">
                 <TextBlock x:Name="ApplyAllText" TextWrapping="Wrap"/>

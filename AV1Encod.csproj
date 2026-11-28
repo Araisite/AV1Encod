@@ -20,8 +20,8 @@
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
     <!-- version produit = « 1.2.0 » tout court (SignPath exige la même valeur sur tous les fichiers signés d'une version) -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <!-- interface en français : inutile d'embarquer les ressources de .NET / WPF dans 13 autres langues -->
-    <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
+    <!-- langues de l'interface (anglais = langue neutre) : inutile d'embarquer les ressources de .NET / WPF dans 11 autres langues -->
+    <SatelliteResourceLanguages>fr;es</SatelliteResourceLanguages>
   </PropertyGroup>
 
   <ItemGroup>
@@ -32,7 +32,12 @@
 
   <ItemGroup>
     <Using Include="System.IO" />
+    <!-- T("texte anglais") partout : voir Services\Localization.cs -->
+    <Using Include="AV1Encod.Loc" Static="true" />
     <Resource Include="Assets\app.ico" />
+    <!-- traductions (anglais → français / espagnol), lues par Loc -->
+    <None Remove="Resources\*.json" />
+    <EmbeddedResource Include="Resources\*.json" LogicalName="AV1Encod.Resources.%(Filename).json" />
   </ItemGroup>
 
 </Project>

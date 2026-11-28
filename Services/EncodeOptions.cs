@@ -25,6 +25,12 @@ public sealed class EncodeOptions
     /// <summary>Hauteur maximale (1080, 720) : la vidéo n'est réduite que si elle est plus grande ; 0 = taille de la source.</summary>
     public int MaxHeight { get; init; }
 
+    /// <summary>
+    /// Ne pas garder le Dolby Vision de la source (profil 7, voir <see cref="SourceInfo.KeepableDolbyVision"/>) :
+    /// seules les métadonnées HDR10+ éventuelles sont recopiées.
+    /// </summary>
+    public bool DropDolbyVision { get; init; }
+
     /// <summary>Largeur maximale associée (16:9) : 1080 → 1920, 720 → 1280.</summary>
     public static int MaxWidthFor(int maxHeight) => maxHeight * 16 / 9;
 
@@ -43,6 +49,7 @@ public sealed class EncodeOptions
         // réduit seulement si la source dépasse, en gardant les proportions (Dolby Vision conservé, vérifié)
         if (MaxHeight > 0)
             a.AddRange(["--maxWidth", MaxWidthFor(MaxHeight).ToString(Fmt.Inv), "--maxHeight", MaxHeight.ToString(Fmt.Inv)]);
+        if (DropDolbyVision) a.AddRange(["--hdr-dynamic-metadata", "hdr10plus"]);
         if (AllAudio) a.AddRange(["--all-audio", "-E", "copy"]);
         else if (AudioTracks is null) a.AddRange(["-a", "1", "-E", "copy"]);
         else if (AudioTracks.Count == 0) a.AddRange(["-a", "none"]);
@@ -66,7 +73,7 @@ public sealed class EncodeOptions
     public EncodeOptions VideoOnly(string output) => new()
     {
         Source = Source, Destination = output, Encoder = Encoder, Preset = Preset, Quality = Quality, CropMode = CropMode,
-        MaxHeight = MaxHeight, ExtraArgs = ExtraArgs, AllAudio = false, AudioTracks = [], AllSubs = false, SubtitleTracks = [],
+        MaxHeight = MaxHeight, DropDolbyVision = DropDolbyVision, ExtraArgs = ExtraArgs, AllAudio = false, AudioTracks = [], AllSubs = false, SubtitleTracks = [],
         Chapters = false,
     };
 

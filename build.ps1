@@ -1,4 +1,4 @@
-# Construit AV1 Encod (aucune installation de .NET nécessaire pour l'utiliser) :
+﻿# Construit AV1 Encod (aucune installation de .NET nécessaire pour l'utiliser) :
 #   .\build.ps1                       → exe autonome portable   .\dist\AV1Encod.exe
 #   .\build.ps1 -Msi                  → + installateur          .\dist\AV1Encod.msi
 #   .\build.ps1 -Version 1.2.0 -Msi   → version précise (c'est ce que fait la CI à partir du tag v1.2.0)
@@ -21,6 +21,9 @@ function Show-File([string]$Path) {
 
 Push-Location $PSScriptRoot
 try {
+    # aucun texte de l'interface sans traduction (sinon la construction s'arrête)
+    & .\tools\check-translations.ps1
+
     # exe portable : un seul fichier, à poser où l'on veut
     Invoke-Dotnet (@('publish', 'AV1Encod.csproj', '-o', 'dist', '-p:PublishSingleFile=true',
         '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:EnableCompressionInSingleFile=true') + $common)

@@ -33,7 +33,7 @@ public static class GainEstimator
             {
                 // extraits répartis dans le film (20 %, 50 %, 80 %) : génériques et noirs exclus
                 var start = src.Duration * (0.2 + 0.3 * i);
-                status($"estimation du gain : extrait {i + 1}/{SampleCount}…");
+                status(T("estimating the gain: sample {0}/{1}…", i + 1, SampleCount));
                 var output = Path.Combine(dir, $"extrait_{Environment.ProcessId}_{i}.mkv");
                 var args = options.VideoOnly(output).BuildArgs();
                 args.AddRange(["--start-at", $"seconds:{(int)start}", "--stop-at", $"seconds:{SampleSeconds}"]);

@@ -20,7 +20,7 @@ public static class ToolInstaller
     /// <returns>true si les outils du paquet sont trouvés après l'installation</returns>
     public static async Task<bool> InstallAsync(Package p, Action<string> onLine, CancellationToken ct)
     {
-        var winget = FindWinget() ?? throw new InvalidOperationException("winget est introuvable sur ce PC.");
+        var winget = FindWinget() ?? throw new InvalidOperationException(T("winget was not found on this PC."));
         await ProcessRunner.RunStreamingAsync(winget,
             ["install", "-e", "--id", p.WingetId, "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity", "--silent"],
             onLine, onLine, false, ct);

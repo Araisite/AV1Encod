@@ -13,7 +13,7 @@ public sealed record ReleaseAsset(string Url, long Size, string? Sha256);
 public sealed record ReleaseInfo(Version Version, string Tag, string Name, string Notes, ReleaseAsset? Exe, ReleaseAsset? Msi, string PageUrl)
 {
     /// <summary>Fichier à télécharger pour cette installation : le MSI si l'appli a été installée par le MSI, sinon l'exe.</summary>
-    public ReleaseAsset? Download => Updater.InstalledByMsi ? Msi : Exe;
+    public ReleaseAsset? Download => Updater.UpdatesWithMsi(this) ? Msi : Exe;
 }
 
 /// <summary>
@@ -60,6 +60,24 @@ public static class Updater
         catch { return false; }
     }
 
+    /// <summary>
+    /// Mise à jour par le MSI : installation par le MSI, ou exe rangé dans un dossier où l'on ne peut pas écrire
+    /// (Program Files…), où le remplacement de l'exe échouerait de toute façon.
+    /// </summary>
+    public static bool UpdatesWithMsi(ReleaseInfo r) => InstalledByMsi || (r.Msi is not null && !AppDirWritable.Value);
+
+    static readonly Lazy<bool> AppDirWritable = new(() =>
+    {
+        try
+        {
+            var probe = Path.Combine(AppContext.BaseDirectory, $".av1encod_{Guid.NewGuid():N}.tmp");
+            File.WriteAllText(probe, "");
+            File.Delete(probe);
+            return true;
+        }
+        catch { return false; }
+    });
+
     /// <summary>Dernière version publiée, ou null s'il n'y en a pas encore.</summary>
     public static async Task<ReleaseInfo?> GetLatestAsync(CancellationToken ct = default)
     {
@@ -94,19 +112,19 @@ public static class Updater
     /// l'exe autonome relance lui-même la nouvelle version, l'installateur MSI propose « Lancer AV1 Encod » à la fin.
     /// </summary>
     public static Task DownloadAndInstallAsync(ReleaseInfo r, IProgress<double> progress, CancellationToken ct = default) =>
-        InstalledByMsi ? InstallMsiAsync(r, progress, ct) : ReplaceExeAsync(r, progress, ct);
+        UpdatesWithMsi(r) ? InstallMsiAsync(r, progress, ct) : ReplaceExeAsync(r, progress, ct);
 
     /// <summary>Exe autonome : on échange les fichiers (un exe en cours d'exécution peut être renommé sous Windows) puis on relance.</summary>
     static async Task ReplaceExeAsync(ReleaseInfo r, IProgress<double> progress, CancellationToken ct)
     {
-        if (r.Exe is null) throw new InvalidOperationException("Cette version ne contient pas de fichier AV1Encod.exe.");
-        var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Chemin de l'application introuvable.");
+        if (r.Exe is null) throw new InvalidOperationException(T("This release does not contain an AV1Encod.exe file."));
+        var exe = Environment.ProcessPath ?? throw new InvalidOperationException(T("Application path not found."));
         var tmp = exe + ".new";
         await DownloadAsync(r.Exe, tmp, progress, ct);
 
         try
         {
-            if (!HasHeader(tmp, "MZ"u8)) throw new InvalidDataException("Le fichier téléchargé n'est pas un exécutable Windows.");
+            if (!HasHeader(tmp, "MZ"u8)) throw new InvalidDataException(T("The downloaded file is not a Windows executable."));
             // une version signée doit être remplacée par une version signée du même éditeur et du même produit
             if (Authenticode.TrustedSigner(exe) is { } signer &&
                 (Authenticode.TrustedSigner(tmp) != signer || FileVersionInfo.GetVersionInfo(tmp).ProductName != "AV1 Encod"))
@@ -128,7 +146,7 @@ public static class Updater
     /// <summary>Installation par le MSI : on lance le nouveau MSI (mise à niveau majeure, qui remplace l'ancienne version).</summary>
     static async Task InstallMsiAsync(ReleaseInfo r, IProgress<double> progress, CancellationToken ct)
     {
-        if (r.Msi is null) throw new InvalidOperationException("Cette version ne contient pas d'installateur AV1Encod.msi.");
+        if (r.Msi is null) throw new InvalidOperationException(T("This release does not contain an AV1Encod.msi installer."));
         Directory.CreateDirectory(UpdateDir);
         var msi = Path.Combine(UpdateDir, $"AV1Encod-{r.Version}.msi");
         await DownloadAsync(r.Msi, msi, progress, ct);
@@ -137,7 +155,7 @@ public static class Updater
         {
             // en-tête des fichiers « Compound File » (format des MSI)
             if (!HasHeader(msi, [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]))
-                throw new InvalidDataException("Le fichier téléchargé n'est pas un installateur Windows (MSI).");
+                throw new InvalidDataException(T("The downloaded file is not a Windows installer (MSI)."));
             if (Environment.ProcessPath is { } exe && Authenticode.TrustedSigner(exe) is { } signer && Authenticode.TrustedSigner(msi) != signer)
                 throw SignatureMismatch();
         }
@@ -158,7 +176,7 @@ public static class Updater
     static string UpdateDir => Path.Combine(Path.GetTempPath(), "AV1Encod", "update");
 
     static Exception SignatureMismatch() => new InvalidDataException(
-        "la nouvelle version n'est pas signée par le même éditeur : mise à jour refusée par sécurité. Téléchargez-la depuis la page GitHub du projet.");
+        T("the new version is not signed by the same publisher: update refused for security reasons. Download it from the project page on GitHub."));
 
     /// <summary>Télécharge un fichier de release en vérifiant sa taille et, si GitHub la fournit, son empreinte SHA-256.</summary>
     static async Task DownloadAsync(ReleaseAsset asset, string path, IProgress<double> progress, CancellationToken ct)
@@ -193,7 +211,7 @@ public static class Updater
             (asset.Sha256 is not null && !string.Equals(hash, asset.Sha256, StringComparison.OrdinalIgnoreCase)))
         {
             TryDelete(path);
-            throw new InvalidDataException("Le fichier téléchargé est incomplet ou ne correspond pas à celui publié.");
+            throw new InvalidDataException(T("The downloaded file is incomplete or does not match the published one."));
         }
     }
 

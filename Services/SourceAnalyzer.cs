@@ -13,6 +13,12 @@ public sealed class SourceInfo
     public bool HasDolbyVision { get; init; }
     public bool HasHdr10Plus { get; init; }
     public int DvProfile { get; init; }
+    /// <summary>
+    /// Dolby Vision que l'on peut garder. Pas celui du profil 7 (UHD Blu-ray double couche) : HandBrake abandonne la couche
+    /// d'amélioration mais garde ses métadonnées (mapping luma / chroma prévu pour elle) ; appliquées à la seule couche de
+    /// base, elles font des taches noires dans les zones lumineuses sur les écrans Dolby Vision. On ne garde alors que le HDR10.
+    /// </summary>
+    public bool KeepableDolbyVision => HasDolbyVision && DvProfile != 7;
     public double Fps { get; init; }
     public int Width { get; init; }
     public int Height { get; init; }
@@ -76,32 +82,32 @@ public static class SourceAnalyzer
         AnalysisResult Finish() => new(rep.Errors, rep.Warnings, info, destExists);
 
         var enc = req.Encoder;
-        rep.Head("Outils");
-        if (req.HandBrake is { } hb) rep.Ok($"HandBrakeCLI {hb.Version}"); else rep.Error("HandBrakeCLI introuvable");
-        if (req.FfprobePath is not null) rep.Ok("ffprobe disponible"); else rep.Error("ffprobe introuvable (winget install Gyan.FFmpeg)");
-        if (enc is not null) rep.Ok($"Encodeur : {enc.Title}  [{enc.Name}]"); else rep.Error("Aucun encodeur sélectionné");
+        rep.Head(T("Tools"));
+        if (req.HandBrake is { } hb) rep.Ok($"HandBrakeCLI {hb.Version}"); else rep.Error(T("HandBrakeCLI not found"));
+        if (req.FfprobePath is not null) rep.Ok(T("ffprobe available")); else rep.Error(T("ffprobe not found (winget install Gyan.FFmpeg)"));
+        if (enc is not null) rep.Ok(T("Encoder: {0}", $"{enc.Title}  [{enc.Name}]")); else rep.Error(T("No encoder selected"));
 
         // ------------------------------------------------------------------ fichier
-        rep.Head("Fichier source");
-        if (string.IsNullOrWhiteSpace(req.SourcePath)) { rep.Error("Aucun fichier source sélectionné"); return Finish(); }
-        if (!File.Exists(req.SourcePath)) { rep.Error($"Fichier introuvable : {req.SourcePath}"); return Finish(); }
+        rep.Head(T("Source file"));
+        if (string.IsNullOrWhiteSpace(req.SourcePath)) { rep.Error(T("No source file selected")); return Finish(); }
+        if (!File.Exists(req.SourcePath)) { rep.Error(T("File not found: {0}", req.SourcePath)); return Finish(); }
         var fi = new FileInfo(req.SourcePath);
         rep.Info(fi.Name);
-        rep.Info($"Taille : {Fmt.Size(fi.Length)}   ·   modifié le {fi.LastWriteTime:dd/MM/yyyy HH:mm}");
-        if (fi.Length == 0) { rep.Error("Fichier vide (0 octet)"); return Finish(); }
-        if (!QueueScanner.VideoExtensions.Contains(fi.Extension.ToLowerInvariant())) rep.Warn($"Extension inhabituelle pour une vidéo : {fi.Extension}");
+        rep.Info(T("Size: {0}   ·   modified on {1:g}", Fmt.Size(fi.Length), fi.LastWriteTime));
+        if (fi.Length == 0) { rep.Error(T("Empty file (0 bytes)")); return Finish(); }
+        if (!QueueScanner.VideoExtensions.Contains(fi.Extension.ToLowerInvariant())) rep.Warn(T("Unusual extension for a video: {0}", fi.Extension));
         await CheckAccessAsync(fi, rep);
         if (req.FfprobePath is not { } ffprobe) return Finish();
 
-        status("Lecture des métadonnées (ffprobe)…");
+        status(T("Reading metadata (ffprobe)…"));
         var res = await ProcessRunner.RunAsync(ffprobe,
             ["-v", "error", "-show_format", "-show_streams", "-show_chapters", "-of", "json", fi.FullName], TimeSpan.FromMinutes(3), ct);
-        if (res.TimedOut) { rep.Error("ffprobe ne répond pas (fichier inaccessible ?)"); return Finish(); }
+        if (res.TimedOut) { rep.Error(T("ffprobe is not responding (file inaccessible?)")); return Finish(); }
         JsonDocument doc;
         try { doc = JsonDocument.Parse(res.StdOut); }
         catch
         {
-            rep.Error("ffprobe ne parvient pas à lire le fichier (corrompu ou format non supporté). " + Fmt.Lines(res.StdErr).FirstOrDefault());
+            rep.Error(T("ffprobe cannot read the file (corrupt or unsupported format).") + " " + Fmt.Lines(res.StdErr).FirstOrDefault());
             return Finish();
         }
         using var _ = doc;
@@ -109,31 +115,31 @@ public static class SourceAnalyzer
         var streams = root.A("streams").ToList();
         if (res.ExitCode != 0 || streams.Count == 0)
         {
-            rep.Error("ffprobe ne trouve aucune piste lisible. " + Fmt.Lines(res.StdErr).FirstOrDefault());
+            rep.Error(T("ffprobe finds no readable track.") + " " + Fmt.Lines(res.StdErr).FirstOrDefault());
             return Finish();
         }
         var format = root.P("format") ?? default;
-        rep.Ok($"Conteneur lisible : {format.S("format_long_name")}");
+        rep.Ok(T("Readable container: {0}", format.S("format_long_name")));
         var probeErr = Fmt.Lines(res.StdErr);
-        if (probeErr.Length > 0) rep.Warn($"ffprobe signale {probeErr.Length} anomalie(s) : {probeErr[0]}");
+        if (probeErr.Length > 0) rep.Warn(T("ffprobe reports {0} anomaly(ies): {1}", probeErr.Length, probeErr[0]));
 
         var vids = streams.Where(s => s.S("codec_type") == "video" && s.Disp("attached_pic") != 1).ToList();
         var auds = streams.Where(s => s.S("codec_type") == "audio").ToList();
         var subs = streams.Where(s => s.S("codec_type") == "subtitle").ToList();
         var dur = format.D("duration");
         if (dur <= 0 && vids.Count > 0) dur = Fmt.Hms(vids[0].Tag("DURATION") ?? vids[0].Tag("DURATION-eng"));
-        if (dur > 0) rep.Ok($"Durée : {Fmt.Dur(dur)}"); else rep.Warn("Durée inconnue");
-        if (dur is > 0 and < 300) rep.Warn("Durée très courte (< 5 min) : sample ou fichier incomplet ?");
+        if (dur > 0) rep.Ok(T("Duration: {0}", Fmt.Dur(dur))); else rep.Warn(T("Unknown duration"));
+        if (dur is > 0 and < 300) rep.Warn(T("Very short duration (< 5 min): sample or incomplete file?"));
         // un chapitre qui commence après la fin de la vidéo (fichier découpé) ne sera pas conservé
         var chapters = root.A("chapters").Count(c => dur <= 0 || c.D("start_time") < dur - 1);
-        if (Regex.IsMatch(fi.Name, @"(?i)\bsample\b")) rep.Warn("Le nom du fichier contient « sample »");
+        if (Regex.IsMatch(fi.Name, @"(?i)\bsample\b")) rep.Warn(T("The file name contains “sample”"));
         var totalKbps = dur > 0 ? fi.Length * 8 / dur / 1000 : 0;
-        if (totalKbps > 0) rep.Info($"Débit global : {totalKbps / 1000:N1} Mb/s");
+        if (totalKbps > 0) rep.Info(T("Overall bitrate: {0:N1} Mb/s", totalKbps / 1000));
 
         // ------------------------------------------------------------------ vidéo
-        rep.Head("Vidéo");
-        if (vids.Count == 0) { rep.Error("Aucune piste vidéo"); return Finish(); }
-        if (vids.Count > 1) rep.Warn($"{vids.Count} pistes vidéo : seule la première sera encodée");
+        rep.Head(T("Video"));
+        if (vids.Count == 0) { rep.Error(T("No video track")); return Finish(); }
+        if (vids.Count > 1) rep.Warn(T("{0} video tracks: only the first one will be encoded", vids.Count));
         var v = vids[0];
         var fps = Fmt.Rate(v.S("avg_frame_rate"));
         if (fps <= 0) fps = Fmt.Rate(v.S("r_frame_rate"));
@@ -142,24 +148,24 @@ public static class SourceAnalyzer
         if (v.I("bits_per_raw_sample") > 8) bits = v.I("bits_per_raw_sample");
         var codec = (v.S("codec_name") ?? "?").ToUpperInvariant() + (v.S("profile") is { } prof ? $" ({prof})" : "");
         int width = v.I("width"), height = v.I("height");
-        rep.Info($"{codec}   ·   {width}×{height}   ·   {fps:N3} i/s   ·   {pixFmt} ({bits}-bit)");
+        rep.Info(T("{0}   ·   {1}×{2}   ·   {3:N3} fps   ·   {4} ({5}-bit)", codec, width, height, fps, pixFmt, bits));
         if (OutputNaming.OutputSize(width, height, req.MaxHeight) is var (ow, oh) && (ow, oh) != (width, height))
-            rep.Info($"Sera réduite en {ow}×{oh} (option « Résolution : {req.MaxHeight}p max »)");
-        if (v.Bitrate() is > 0 and var vbr) rep.Info($"Débit vidéo : {vbr / 1e6:N1} Mb/s");
+            rep.Info(T("Will be scaled down to {0}×{1} (option “Resolution: {2}p max”)", ow, oh, req.MaxHeight));
+        if (v.Bitrate() is > 0 and var vbr) rep.Info(T("Video bitrate: {0:N1} Mb/s", vbr / 1e6));
         var rfr = Fmt.Rate(v.S("r_frame_rate"));
         if (fps > 0 && rfr > 0 && Math.Abs(rfr - fps) / fps > 0.01)
-            rep.Info("Cadence possiblement variable (VFR) : HandBrake conservera la cadence de la source");
+            rep.Info(T("Possibly variable frame rate (VFR): HandBrake will keep the source frame rate"));
         if (v.S("field_order") is { } fo && fo is not ("progressive" or "unknown"))
-            rep.Warn($"Vidéo entrelacée ({fo}) : aucun désentrelacement appliqué (ajoutez --comb-detect --decomb)");
-        if (width % 2 != 0 || height % 2 != 0) rep.Warn($"Dimensions impaires ({width}×{height}) : HandBrake les ajustera");
-        if (height >= 2000 && totalKbps is > 0 and < 4000) rep.Warn("Débit très faible pour de la 4K : fichier suspect ou déjà très compressé");
-        else if (height is >= 1000 and < 2000 && totalKbps is > 0 and < 1500) rep.Warn("Débit très faible pour du 1080p : fichier suspect ou déjà très compressé");
+            rep.Warn(T("Interlaced video ({0}): no deinterlacing applied (add --comb-detect --decomb)", fo));
+        if (width % 2 != 0 || height % 2 != 0) rep.Warn(T("Odd dimensions ({0}×{1}): HandBrake will adjust them", width, height));
+        if (height >= 2000 && totalKbps is > 0 and < 4000) rep.Warn(T("Very low bitrate for 4K: suspicious or already highly compressed file"));
+        else if (height is >= 1000 and < 2000 && totalKbps is > 0 and < 1500) rep.Warn(T("Very low bitrate for 1080p: suspicious or already highly compressed file"));
 
         var srcTag = v.S("codec_name") switch { "av1" => "AV1", "hevc" => "H265", "h264" => "H264", "vp9" => "VP9", _ => "" };
         if (enc is not null)
         {
             if (srcTag.Length > 0 && srcTag == enc.Tag)
-                rep.Warn($"La source est déjà en {enc.Family} : réencoder fera perdre de la qualité pour un gain probablement faible");
+                rep.Warn(T("The source is already {0}: re-encoding will lose quality for a probably small gain", enc.Family));
             else rep.Ok($"{codec} → {enc.Family} {enc.Bits}-bit");
         }
 
@@ -167,7 +173,7 @@ public static class SourceAnalyzer
         var trc = v.S("color_transfer") ?? "";
         var isHdr = trc is "smpte2084" or "arib-std-b67";
         var hdrKind = trc switch { "smpte2084" => "HDR10 (PQ)", "arib-std-b67" => "HLG", _ => "SDR" };
-        rep.Info($"Couleurs : primaires {v.S("color_primaries")}, transfert {trc}, matrice {v.S("color_space")} → {hdrKind}");
+        rep.Info(T("Colors: primaries {0}, transfer {1}, matrix {2} → {3}", v.S("color_primaries"), trc, v.S("color_space"), hdrKind));
 
         var frameSideData = await FirstFrameSideDataAsync(ffprobe, fi.FullName, ct);
         var mdcv = frameSideData.FirstOrDefault(s => s.Type.Contains("Mastering display"));
@@ -178,12 +184,12 @@ public static class SourceAnalyzer
 
         if (isHdr)
         {
-            var t = $"HDR : {hdrKind}";
-            if (mdcv.Type is not null) t += $" · mastering {Fmt.Rate(mdcv.Get("max_luminance")):N0} nits";
+            var t = T("HDR: {0}", hdrKind);
+            if (mdcv.Type is not null) t += " · " + T("mastering {0:N0} nits", Fmt.Rate(mdcv.Get("max_luminance")));
             if (cll.Type is not null) t += $" · MaxCLL {cll.Get("max_content")} / MaxFALL {cll.Get("max_average")}";
             rep.Ok(t);
         }
-        if (hdr10Plus) rep.Ok("HDR10+ (métadonnées dynamiques SMPTE 2094-40) présent");
+        if (hdr10Plus) rep.Ok(T("HDR10+ (SMPTE 2094-40 dynamic metadata) present"));
 
         var dvProfile = 0;
         var dvCompat = 0;
@@ -191,50 +197,47 @@ public static class SourceAnalyzer
         {
             dvProfile = dv.I("dv_profile");
             dvCompat = dv.I("dv_bl_signal_compatibility_id");
-            rep.Info($"Dolby Vision profil {dvProfile}.{dvCompat} · niveau {dv.S("dv_level")} · RPU={dv.S("rpu_present_flag")} EL={dv.S("el_present_flag")} BL={dv.S("bl_present_flag")}");
+            rep.Info(T("Dolby Vision profile {0}.{1} · level {2}", dvProfile, dvCompat, dv.S("dv_level")) +
+                     $" · RPU={dv.S("rpu_present_flag")} EL={dv.S("el_present_flag")} BL={dv.S("bl_present_flag")}");
             switch (dvProfile)
             {
                 case 5:
-                    rep.Warn("DV profil 5 : pas de couche HDR10 compatible. Lecture correcte uniquement sur un appareil Dolby Vision (couleurs vertes/violettes sinon)");
+                    rep.Warn(T("DV profile 5: no compatible HDR10 layer. Plays correctly only on a Dolby Vision device (green/purple colors otherwise)"));
                     break;
                 case 7:
-                    rep.Warn("DV profil 7 (Blu-ray double couche) : la couche d'amélioration (EL/FEL) sera abandonnée, seul le RPU est conservé");
+                    rep.Warn(T("DV profile 7 (UHD Blu-ray): Dolby Vision will not be kept, only HDR10. Its metadata is made for the enhancement layer, which HandBrake drops: kept alone, it causes black patches in bright areas on Dolby Vision screens"));
                     break;
                 case 8:
                     var compatName = dvCompat switch { 1 => "HDR10", 2 => "SDR", 4 => "HLG", 6 => "HDR10 (BD)", _ => $"id {dvCompat}" };
-                    rep.Ok($"DV profil 8.{dvCompat} : couche de base compatible {compatName}, lisible partout");
+                    rep.Ok(T("DV profile 8.{0}: base layer compatible with {1}, plays everywhere", dvCompat, compatName));
                     break;
                 default:
-                    rep.Warn($"DV profil {dvProfile} : prise en charge incertaine");
+                    rep.Warn(T("DV profile {0}: support uncertain", dvProfile));
                     break;
             }
         }
 
         if (enc is not null)
         {
-            if (bits > 8 && enc.Bits == 8) rep.Warn($"Source {bits}-bit vers un encodeur 8-bit : risque de banding");
-            if (isHdr && enc.Bits == 8) rep.Warn("Source HDR vers un encodeur 8-bit : l'HDR sera dégradé, choisissez un encodeur 10-bit");
-            if (dovi is not null || hdr10Plus)
+            if (bits > 8 && enc.Bits == 8) rep.Warn(T("{0}-bit source to an 8-bit encoder: risk of banding", bits));
+            if (isHdr && enc.Bits == 8) rep.Warn(T("HDR source to an 8-bit encoder: HDR will be degraded, choose a 10-bit encoder"));
+            // le Dolby Vision du profil 7 n'est jamais gardé (voir SourceInfo.KeepableDolbyVision)
+            var keepDv = dovi is not null && dvProfile != 7;
+            if (keepDv || hdr10Plus)
             {
-                var what = string.Join(" et ", new[] { dovi is not null ? "Dolby Vision" : null, hdr10Plus ? "HDR10+" : null }.OfType<string>());
+                var what = string.Join(T(" and "), new[] { keepDv ? "Dolby Vision" : null, hdr10Plus ? "HDR10+" : null }.OfType<string>());
                 if (enc.KeepsDynamicHdr == true)
                 {
                     if (req.HandBrake?.AtLeast(1, 9) == true)
                     {
-                        var target = "";
-                        if (dovi is not null)
-                        {
-                            var c = dvProfile == 7 ? 1 : dvCompat;
-                            if (enc.Tag == "AV1") target = $" (DV profil cible : 10.{c})";
-                            else if (dvProfile == 7) target = " (DV profil cible : 8.1)";
-                        }
-                        rep.Ok($"{what} sera conservé par {enc.Name}{target}");
+                        var target = keepDv && enc.Tag == "AV1" ? " " + T("(target DV profile: {0})", $"10.{dvCompat}") : "";
+                        rep.Ok(T("{0} will be kept by {1}", what, enc.Name) + target);
                     }
-                    else rep.Warn($"HandBrake {req.HandBrake?.Version} < 1.9 : {what} ne sera pas conservé");
+                    else rep.Warn(T("HandBrake {0} < 1.9: {1} will not be kept", req.HandBrake?.Version, what));
                 }
-                else if (enc.KeepsDynamicHdr is null) rep.Warn($"Conservation de {what} non garantie avec {enc.Name} (vérifiée après l'encodage)");
-                else if (enc.Bits >= 10) rep.Warn($"{what} sera perdu avec {enc.Name}, seul l'HDR10 de base est conservé (choisissez svt_av1_10bit pour garder le DV)");
-                else rep.Warn($"{what} sera perdu (encodeur 8-bit)");
+                else if (enc.KeepsDynamicHdr is null) rep.Warn(T("Keeping {0} is not guaranteed with {1} (checked after encoding)", what, enc.Name));
+                else if (enc.Bits >= 10) rep.Warn(T("{0} will be lost with {1}, only the base HDR10 is kept (choose svt_av1_10bit to keep DV)", what, enc.Name));
+                else rep.Warn(T("{0} will be lost (8-bit encoder)", what));
             }
         }
 
@@ -246,52 +249,52 @@ public static class SourceAnalyzer
         foreach (var t in audioTracks) t.Selected = t.Index == 1;
         req.SelectTracks?.Invoke(audioTracks, subTracks);
 
-        rep.Head($"Audio ({auds.Count} piste(s))");
-        if (auds.Count == 0) rep.Warn("Aucune piste audio");
+        rep.Head(T("Audio ({0} track(s))", auds.Count));
+        if (auds.Count == 0) rep.Warn(T("No audio track"));
         foreach (var t in audioTracks)
         {
             var d = $"#{t.Index}  {t.Description}";
-            if (!req.AllAudio && !t.Selected) rep.Info($"{d}   (non incluse)");
-            else if (t.Supported) rep.Ok($"{d}   → copie");
-            else rep.Warn($"{d}   → copie impossible, sera réencodée (codec de secours HandBrake)");
+            if (!req.AllAudio && !t.Selected) rep.Info(d + "   " + T("(not included)"));
+            else if (t.Supported) rep.Ok(d + "   → " + T("copied as is"));
+            else rep.Warn(d + "   → " + T("cannot be copied, will be re-encoded (HandBrake fallback codec)"));
         }
         if (!req.AllAudio && auds.Count > 0)
         {
-            if (!audioTracks.Any(t => t.Selected)) rep.Warn("Aucune piste audio sélectionnée : le fichier n'aura pas de son (onglet « Pistes »)");
-            else rep.Info($"{audioTracks.Count(t => t.Selected)} piste(s) gardée(s) sur {auds.Count} (onglet « Pistes » pour changer)");
+            if (!audioTracks.Any(t => t.Selected)) rep.Warn(T("No audio track selected: the file will have no sound (“Tracks”)"));
+            else rep.Info(T("{0} track(s) kept out of {1} (“Tracks” to change)", audioTracks.Count(t => t.Selected), auds.Count));
         }
 
         // ------------------------------------------------------------------ sous-titres
-        rep.Head($"Sous-titres ({subs.Count} piste(s))");
+        rep.Head(T("Subtitles ({0} track(s))", subs.Count));
         var keptSubs = subTracks.Where(t => req.AllSubs || t.Selected).ToList();
         foreach (var t in subTracks)
         {
             var d = $"#{t.Index}  {t.Description}";
-            if (!keptSubs.Contains(t)) rep.Info($"{d}   (non inclus)");
+            if (!keptSubs.Contains(t)) rep.Info(d + "   " + T("(not included)"));
             else if (t.Supported) rep.Ok(d);
-            else rep.Warn($"{d}   → format peut-être non pris en charge par HandBrake (piste ignorée)");
+            else rep.Warn(d + "   → " + T("format possibly not supported by HandBrake (track skipped)"));
         }
         if (!req.AllSubs && subs.Count > 0)
-            rep.Info(keptSubs.Count == 0 ? "Aucun sous-titre gardé (onglet « Pistes » pour en choisir)"
-                                         : $"{keptSubs.Count} sous-titre(s) gardé(s) sur {subs.Count} (onglet « Pistes » pour changer)");
+            rep.Info(keptSubs.Count == 0 ? T("No subtitles kept (“Tracks” to choose some)")
+                                         : T("{0} subtitle(s) kept out of {1} (“Tracks” to change)", keptSubs.Count, subs.Count));
         var supported = keptSubs.Count(t => t.Supported);
         var defSub = TrackSelection.DefaultSubPosition(keptSubs);
         var srcDefault = subTracks.FirstOrDefault(t => t.IsDefault);
         if (req.KeepDefaultSub && keptSubs.Count > 0)
         {
-            if (defSub > 0) rep.Ok($"La piste #{keptSubs[defSub - 1].Index} restera le sous-titre par défaut (--subtitle-default={defSub})");
+            if (defSub > 0) rep.Ok(T("Track #{0} will remain the default subtitle (--subtitle-default={1})", keptSubs[defSub - 1].Index, defSub));
             else if (srcDefault is not null && keptSubs.Contains(srcDefault))
-                rep.Warn("Une piste sera ignorée : le drapeau « par défaut » ne sera pas appliqué");
-            else if (srcDefault is not null) rep.Info($"Le sous-titre par défaut de la source (#{srcDefault.Index}) n'est pas gardé");
-            else rep.Info("Aucun sous-titre marqué « par défaut » dans la source");
+                rep.Warn(T("A track will be skipped: the “default” flag will not be applied"));
+            else if (srcDefault is not null) rep.Info(T("The default subtitle of the source (#{0}) is not kept", srcDefault.Index));
+            else rep.Info(T("No subtitle marked “default” in the source"));
         }
         if (!req.KeepDefaultSub) defSub = 0;
 
         // ------------------------------------------------------------------ chapitres
-        rep.Head("Chapitres");
+        rep.Head(T("Chapters"));
         if (chapters > 0) rep.Add(req.Chapters ? Level.Ok : Level.Info,
-            req.Chapters ? $"{chapters} chapitre(s), conservés" : $"{chapters} chapitre(s), non conservés (option décochée)");
-        else rep.Info("Aucun chapitre");
+            req.Chapters ? T("{0} chapter(s), kept", chapters) : T("{0} chapter(s), not kept (option unchecked)", chapters));
+        else rep.Info(T("No chapters"));
 
         info = new SourceInfo
         {
@@ -307,11 +310,11 @@ public static class SourceAnalyzer
         // ------------------------------------------------------------------ intégrité
         if (req.DeepCheck)
         {
-            rep.Head("Intégrité (décodage de 5 segments répartis sur le film)");
+            rep.Head(T("Integrity (decoding 5 segments spread over the movie)"));
             var key = $"{fi.FullName}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}";
             if (DeepCache.TryGetValue(key, out var cached))
             {
-                rep.Info("(résultat mémorisé de la vérification précédente)");
+                rep.Info(T("(remembered result of the previous check)"));
                 foreach (var (l, t) in cached) rep.Add(l, t);
             }
             else
@@ -354,7 +357,7 @@ public static class SourceAnalyzer
                 : width >= 1200 || height >= 700 ? "720p" : $"{height}p";
         var hdr = dv is not null ? $"DV {dv}" : hdr10Plus ? "HDR10+" : hdrKind.Split(' ')[0];
         if (dv is not null && hdr10Plus) hdr += " · HDR10+";
-        return $"{codec} · {res} · {hdr} · {audio} audio · {subs} ST";
+        return $"{codec} · {res} · {hdr} · " + T("{0} audio · {1} subs", audio, subs);
     }
 
     static string Describe(JsonElement s)
@@ -363,13 +366,13 @@ public static class SourceAnalyzer
         var c = (s.S("codec_name") ?? "?").ToUpperInvariant();
         if (s.S("profile") is { } p && p is not ("unknown" or "LC")) c += $" ({p})";
         parts.Add(c);
-        if (s.S("codec_type") == "audio") parts.Add(s.S("channel_layout") ?? $"{s.S("channels")} canaux");
+        if (s.S("codec_type") == "audio") parts.Add(s.S("channel_layout") ?? T("{0} channels", s.S("channels")));
         if (s.Tag("language") is { } lang) parts.Add(lang);
-        if (s.Tag("title") is { } title) parts.Add($"« {title} »");
+        if (s.Tag("title") is { } title) parts.Add(T("“{0}”", title));
         if (s.S("codec_type") != "subtitle" && s.Bitrate() is > 0 and var br) parts.Add($"{br / 1000:N0} kb/s");
         var flags = new List<string>();
-        if (s.Disp("default") == 1) flags.Add("défaut");
-        if (s.Disp("forced") == 1) flags.Add("forcé");
+        if (s.Disp("default") == 1) flags.Add(T("default"));
+        if (s.Disp("forced") == 1) flags.Add(T("forced"));
         var text = string.Join("  ·  ", parts);
         return flags.Count > 0 ? $"{text}   [{string.Join(", ", flags)}]" : text;
     }
@@ -386,16 +389,16 @@ public static class SourceAnalyzer
                 fs.Seek(-n, SeekOrigin.End);
                 fs.ReadExactly(buf);
                 return buf.Any(b => b != 0)
-                    ? (Level.Ok, "Fichier accessible et non verrouillé")
-                    : (Level.Warn, "Les 64 derniers Ko du fichier sont vides : téléchargement incomplet ?");
+                    ? (Level.Ok, T("File accessible and not locked"))
+                    : (Level.Warn, T("The last 64 KB of the file are empty: incomplete download?"));
             }
             catch (IOException ex) when ((ex.HResult & 0xFFFF) is 32 or 33)
             {
-                return (Level.Warn, "Fichier ouvert en écriture par un autre programme (téléchargement, seed ou import en cours ?)");
+                return (Level.Warn, T("File opened for writing by another program (download, seeding or import in progress?)"));
             }
             catch (Exception ex)
             {
-                return (Level.Error, $"Lecture impossible : {ex.Message}");
+                return (Level.Error, T("Cannot read the file: {0}", ex.Message));
             }
         });
         rep.Add(level, msg);
@@ -429,14 +432,14 @@ public static class SourceAnalyzer
 
     static async Task DeepCheckAsync(string? ffmpeg, string src, double dur, double fps, Reporter rep, Action<string> status, CancellationToken ct)
     {
-        if (ffmpeg is null) { rep.Warn("ffmpeg introuvable : vérification du décodage ignorée"); return; }
-        if (dur <= 0) { rep.Warn("Durée inconnue : vérification du décodage ignorée"); return; }
+        if (ffmpeg is null) { rep.Warn(T("ffmpeg not found: decoding check skipped")); return; }
+        if (dur <= 0) { rep.Warn(T("Unknown duration: decoding check skipped")); return; }
         const int seg = 4;
         var points = new[] { 0, 0.25, 0.5, 0.75 }.Select(f => dur * f).Append(Math.Max(0, dur - 8)).ToArray();
         for (var i = 0; i < points.Length; i++)
         {
             var t = points[i];
-            status($"Vérification du décodage : segment {i + 1}/{points.Length} ({Fmt.Dur(t)})…");
+            status(T("Decoding check: segment {0}/{1} ({2})…", i + 1, points.Length, Fmt.Dur(t)));
             var r = await ProcessRunner.RunAsync(ffmpeg,
                 ["-hide_banner", "-nostdin", "-v", "error", "-ss", t.ToString("0.000", Fmt.Inv), "-i", src, "-t", seg.ToString(Fmt.Inv),
                  "-map", "0:v:0", "-map", "0:a?", "-f", "null", "-progress", "pipe:1", "-nostats", "-"],
@@ -444,58 +447,58 @@ public static class SourceAnalyzer
             var frames = Fmt.Lines(r.StdOut).Select(l => Regex.Match(l, @"^frame=(\d+)")).Where(m => m.Success)
                             .Select(m => int.Parse(m.Groups[1].Value)).LastOrDefault();
             var errs = Fmt.Lines(r.StdErr).Where(l => !BenignDecodeErrors.IsMatch(l)).Select(l => l.Trim()).ToList();
-            var label = $"Segment à {Fmt.Dur(t)}";
+            var label = T("Segment at {0}", Fmt.Dur(t));
             var expected = Math.Max(1, (int)(seg * fps * 0.5));
-            if (r.TimedOut) rep.Error($"{label} : ffmpeg ne répond pas");
+            if (r.TimedOut) rep.Error(label + T(": ") + T("ffmpeg is not responding"));
             else if (r.ExitCode != 0 || frames == 0)
-                rep.Error($"{label} : décodage impossible ({frames} image(s))" + (errs.Count > 0 ? " — " + errs[0] : ""));
-            else if (errs.Count > 0) rep.Warn($"{label} : {frames} images, {errs.Count} erreur(s) — {errs[0]}");
-            else if (frames < expected) rep.Warn($"{label} : seulement {frames} images décodées");
-            else rep.Ok($"{label} : {frames} images décodées sans erreur");
+                rep.Error(label + T(": ") + T("cannot decode ({0} frame(s))", frames) + (errs.Count > 0 ? " — " + errs[0] : ""));
+            else if (errs.Count > 0) rep.Warn(label + T(": ") + T("{0} frames, {1} error(s)", frames, errs.Count) + " — " + errs[0]);
+            else if (frames < expected) rep.Warn(label + T(": ") + T("only {0} frames decoded", frames));
+            else rep.Ok(label + T(": ") + T("{0} frames decoded without errors", frames));
         }
     }
 
     /// <returns>true si le fichier de destination existe déjà</returns>
     static bool CheckDestination(string dst, FileInfo src, bool overwrite, Reporter rep)
     {
-        rep.Head("Destination");
-        if (string.IsNullOrWhiteSpace(dst)) { rep.Error("Aucun fichier de destination"); return false; }
-        if (!Path.IsPathFullyQualified(dst)) { rep.Error("Le chemin de destination doit être absolu"); return false; }
+        rep.Head(T("Destination"));
+        if (string.IsNullOrWhiteSpace(dst)) { rep.Error(T("No destination file")); return false; }
+        if (!Path.IsPathFullyQualified(dst)) { rep.Error(T("The destination path must be absolute")); return false; }
         string full;
         try { full = Path.GetFullPath(dst); }
-        catch { rep.Error($"Chemin de destination invalide : {dst}"); return false; }
-        if (!Path.GetExtension(full).Equals(".mkv", StringComparison.OrdinalIgnoreCase)) { rep.Error("La destination doit être un fichier .mkv (format av_mkv)"); return false; }
-        if (string.Equals(full, src.FullName, StringComparison.OrdinalIgnoreCase)) { rep.Error("La destination est identique à la source"); return false; }
+        catch { rep.Error(T("Invalid destination path: {0}", dst)); return false; }
+        if (!Path.GetExtension(full).Equals(".mkv", StringComparison.OrdinalIgnoreCase)) { rep.Error(T("The destination must be an .mkv file (av_mkv format)")); return false; }
+        if (string.Equals(full, src.FullName, StringComparison.OrdinalIgnoreCase)) { rep.Error(T("The destination is the same as the source")); return false; }
         var dir = Path.GetDirectoryName(full)!;
         var root = Path.GetPathRoot(full);
-        if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) { rep.Error($"Lecteur ou partage inaccessible : {root}"); return false; }
+        if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) { rep.Error(T("Drive or share not accessible: {0}", root)); return false; }
         rep.Info(Path.GetFileName(full));
         if (Directory.Exists(dir))
         {
-            rep.Ok($"Dossier : {dir}");
+            rep.Ok(T("Folder: {0}", dir));
             try
             {
                 var probe = Path.Combine(dir, $".av1encod_{Guid.NewGuid():N}.tmp");
                 File.WriteAllText(probe, "x");
                 File.Delete(probe);
-                rep.Ok("Écriture autorisée dans le dossier");
+                rep.Ok(T("Writing to the folder is allowed"));
             }
-            catch { rep.Error($"Impossible d'écrire dans {dir}"); }
+            catch { rep.Error(T("Cannot write to {0}", dir)); }
         }
-        else rep.Info($"Le dossier sera créé : {dir}");
+        else rep.Info(T("The folder will be created: {0}", dir));
         var exists = File.Exists(full);
         if (exists && !overwrite)
         {
-            rep.Info("Le fichier de destination existe déjà : fichier ignoré (cochez « Écraser les fichiers déjà encodés » pour le refaire)");
+            rep.Info(T("The destination file already exists: file skipped (check “Overwrite already encoded files” to redo it)"));
             return true;
         }
-        if (exists) rep.Warn("Le fichier de destination existe déjà et sera écrasé");
+        if (exists) rep.Warn(T("The destination file already exists and will be overwritten"));
 
         var free = Native.FreeSpace(dir);
-        if (free < 0) { rep.Info("Espace libre inconnu"); return exists; }
-        var t = $"Espace libre : {Fmt.Size(free)} (source : {Fmt.Size(src.Length)})";
-        if (free < src.Length * 0.15) rep.Error($"{t} — insuffisant");
-        else if (free < src.Length * 0.6) rep.Warn($"{t} — risque de manquer de place");
+        if (free < 0) { rep.Info(T("Free space unknown")); return exists; }
+        var t = T("Free space: {0} (source: {1})", Fmt.Size(free), Fmt.Size(src.Length));
+        if (free < src.Length * 0.15) rep.Error(t + " — " + T("not enough"));
+        else if (free < src.Length * 0.6) rep.Warn(t + " — " + T("may run out of space"));
         else rep.Ok(t);
         return exists;
     }

@@ -1,7 +1,8 @@
 <Window x:Class="AV1Encod.HistoryWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Historique des encodages" Width="1200" Height="760" MinWidth="900" MinHeight="480"
+        xmlns:l="clr-namespace:AV1Encod"
+        Title="{l:T 'Encoding history'}" Width="1200" Height="760" MinWidth="900" MinHeight="480"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="CanResizeWithGrip" Icon="Assets/app.ico"
         Background="{StaticResource BgBrush}" FontFamily="Segoe UI" FontSize="13">
     <Window.Resources>
@@ -33,32 +34,32 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <TextBlock Text="Historique des encodages" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="2,0,0,12"/>
+        <TextBlock Text="{l:T 'Encoding history'}" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="2,0,0,12"/>
 
         <!-- Statistiques (sur la sélection filtrée) -->
         <UniformGrid Grid.Row="1" Rows="1" Margin="0,0,-12,12">
             <Border Style="{StaticResource StatCard}">
                 <StackPanel>
                     <TextBlock x:Name="StatCount" Style="{StaticResource StatValue}" Text="0"/>
-                    <TextBlock x:Name="StatCountLabel" Style="{StaticResource StatLabel}" Text="encodages réussis"/>
+                    <TextBlock x:Name="StatCountLabel" Style="{StaticResource StatLabel}" Text="{l:T 'successful encodes'}"/>
                 </StackPanel>
             </Border>
             <Border Style="{StaticResource StatCard}">
                 <StackPanel>
                     <TextBlock x:Name="StatSaved" Style="{StaticResource StatValue}" Text="0" Foreground="#16803D"/>
-                    <TextBlock x:Name="StatSavedLabel" Style="{StaticResource StatLabel}" Text="économisés"/>
+                    <TextBlock x:Name="StatSavedLabel" Style="{StaticResource StatLabel}" Text="{l:T 'saved'}"/>
                 </StackPanel>
             </Border>
             <Border Style="{StaticResource StatCard}">
                 <StackPanel>
                     <TextBlock x:Name="StatRatio" Style="{StaticResource StatValue}" Text="—"/>
-                    <TextBlock x:Name="StatRatioLabel" Style="{StaticResource StatLabel}" Text="réduction moyenne"/>
+                    <TextBlock x:Name="StatRatioLabel" Style="{StaticResource StatLabel}" Text="{l:T 'average reduction'}"/>
                 </StackPanel>
             </Border>
             <Border Style="{StaticResource StatCard}">
                 <StackPanel>
                     <TextBlock x:Name="StatTime" Style="{StaticResource StatValue}" Text="0 h"/>
-                    <TextBlock x:Name="StatTimeLabel" Style="{StaticResource StatLabel}" Text="d'encodage"/>
+                    <TextBlock x:Name="StatTimeLabel" Style="{StaticResource StatLabel}" Text="{l:T 'spent encoding'}"/>
                 </StackPanel>
             </Border>
         </UniformGrid>
@@ -66,19 +67,19 @@
         <!-- Filtres -->
         <DockPanel Grid.Row="2" Margin="0,0,0,8">
             <ComboBox x:Name="PeriodBox" DockPanel.Dock="Right" Width="170" SelectionChanged="Filter_Changed" Margin="10,0,0,0">
-                <ComboBoxItem Content="Toute la période" IsSelected="True"/>
-                <ComboBoxItem Content="7 derniers jours"/>
-                <ComboBoxItem Content="30 derniers jours"/>
-                <ComboBoxItem Content="Cette année"/>
+                <ComboBoxItem Content="{l:T 'All time'}" IsSelected="True"/>
+                <ComboBoxItem Content="{l:T 'Last 7 days'}"/>
+                <ComboBoxItem Content="{l:T 'Last 30 days'}"/>
+                <ComboBoxItem Content="{l:T 'This year'}"/>
             </ComboBox>
             <ComboBox x:Name="ResultBox" DockPanel.Dock="Right" Width="150" SelectionChanged="Filter_Changed" Margin="10,0,0,0">
-                <ComboBoxItem Content="Tous les résultats" IsSelected="True"/>
-                <ComboBoxItem Content="Réussis"/>
-                <ComboBoxItem Content="Échecs / annulés"/>
+                <ComboBoxItem Content="{l:T 'All results'}" IsSelected="True"/>
+                <ComboBoxItem Content="{l:T 'Successful'}"/>
+                <ComboBoxItem Content="{l:T 'Failed / cancelled'}"/>
             </ComboBox>
-            <TextBox x:Name="SearchBox" TextChanged="Filter_Changed" ToolTip="Filtrer par nom de fichier ou encodeur"/>
+            <TextBox x:Name="SearchBox" TextChanged="Filter_Changed" ToolTip="{l:T 'Filter by file name or encoder'}"/>
         </DockPanel>
-        <TextBlock Grid.Row="2" x:Name="SearchHint" Text="  Rechercher un fichier, un encodeur…" Foreground="#9CA3AF" IsHitTestVisible="False"
+        <TextBlock Grid.Row="2" x:Name="SearchHint" Text="{l:T '  Search for a file, an encoder…'}" Foreground="#9CA3AF" IsHitTestVisible="False"
                    VerticalAlignment="Center" Margin="4,0,0,8"/>
 
         <!-- Tableau -->
@@ -116,8 +117,8 @@
                 </Style>
             </DataGrid.CellStyle>
             <DataGrid.Columns>
-                <DataGridTextColumn Header="Date" Binding="{Binding DateText}" SortMemberPath="Entry.Date" Width="128" SortDirection="Descending"/>
-                <DataGridTemplateColumn Header="Fichier encodé" Width="*" SortMemberPath="OutputName">
+                <DataGridTextColumn Header="{l:T 'Date'}" Binding="{Binding DateText}" SortMemberPath="Entry.Date" Width="128" SortDirection="Descending"/>
+                <DataGridTemplateColumn Header="{l:T 'Encoded file'}" Width="*" SortMemberPath="OutputName">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <StackPanel ToolTip="{Binding Tooltip}">
@@ -127,15 +128,15 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Encodeur" Binding="{Binding EncoderText}" SortMemberPath="EncoderText" Width="150"/>
-                <DataGridTextColumn Header="Durée" Binding="{Binding DurationText}" SortMemberPath="Entry.Duration" Width="70"/>
-                <DataGridTextColumn Header="Source" Binding="{Binding SourceSizeText}" SortMemberPath="Entry.SourceSize" Width="80" ElementStyle="{StaticResource Right}"/>
-                <DataGridTextColumn Header="Encodé" Binding="{Binding OutputSizeText}" SortMemberPath="Entry.OutputSize" Width="80" ElementStyle="{StaticResource Right}"/>
-                <DataGridTextColumn Header="Gain" Binding="{Binding GainText}" SortMemberPath="Gain" Width="62" ElementStyle="{StaticResource Right}"/>
-                <DataGridTextColumn Header="Temps" Binding="{Binding TimeText}" SortMemberPath="Entry.EncodeSeconds" Width="70"/>
-                <DataGridTextColumn Header="i/s" Binding="{Binding FpsText}" SortMemberPath="Entry.AverageFps" Width="50" ElementStyle="{StaticResource Right}"/>
+                <DataGridTextColumn Header="{l:T 'Encoder'}" Binding="{Binding EncoderText}" SortMemberPath="EncoderText" Width="150"/>
+                <DataGridTextColumn Header="{l:T 'Duration'}" Binding="{Binding DurationText}" SortMemberPath="Entry.Duration" Width="70"/>
+                <DataGridTextColumn Header="{l:T 'Source'}" Binding="{Binding SourceSizeText}" SortMemberPath="Entry.SourceSize" Width="80" ElementStyle="{StaticResource Right}"/>
+                <DataGridTextColumn Header="{l:T 'Encoded'}" Binding="{Binding OutputSizeText}" SortMemberPath="Entry.OutputSize" Width="80" ElementStyle="{StaticResource Right}"/>
+                <DataGridTextColumn Header="{l:T 'Gain'}" Binding="{Binding GainText}" SortMemberPath="Gain" Width="62" ElementStyle="{StaticResource Right}"/>
+                <DataGridTextColumn Header="{l:T 'Time'}" Binding="{Binding TimeText}" SortMemberPath="Entry.EncodeSeconds" Width="70"/>
+                <DataGridTextColumn Header="{l:T 'fps'}" Binding="{Binding FpsText}" SortMemberPath="Entry.AverageFps" Width="50" ElementStyle="{StaticResource Right}"/>
                 <DataGridTextColumn Header="HDR" Binding="{Binding Entry.OutputHdr}" Width="130"/>
-                <DataGridTemplateColumn Header="Résultat" Width="120" SortMemberPath="Entry.Result">
+                <DataGridTemplateColumn Header="{l:T 'Result'}" Width="120" SortMemberPath="Entry.Result">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <TextBlock Text="{Binding ResultText}" Foreground="{Binding ResultBrush}" FontWeight="SemiBold"/>
@@ -144,18 +145,18 @@
                 </DataGridTemplateColumn>
             </DataGrid.Columns>
         </DataGrid>
-        <TextBlock Grid.Row="3" x:Name="EmptyText" Text="Aucun encodage pour le moment : ils apparaîtront ici dès le premier terminé."
+        <TextBlock Grid.Row="3" x:Name="EmptyText" Text="{l:T 'No encodes yet: they will appear here as soon as the first one finishes.'}"
                    Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
 
         <!-- Actions -->
         <DockPanel Grid.Row="4" Margin="0,12,0,0">
-            <Button DockPanel.Dock="Right" Content="Fermer" IsCancel="True" MinWidth="96" Click="Close_Click"/>
+            <Button DockPanel.Dock="Right" Content="{l:T 'Close'}" IsCancel="True" MinWidth="96" Click="Close_Click"/>
             <StackPanel Orientation="Horizontal">
-                <Button x:Name="OpenBtn" Content="Ouvrir le dossier" Margin="0,0,8,0" Click="Open_Click"/>
-                <Button x:Name="LogBtn" Content="Journal" Margin="0,0,8,0" Click="Log_Click"/>
-                <Button Content="Exporter en CSV…" Margin="0,0,8,0" Click="Export_Click"/>
-                <Button x:Name="DeleteBtn" Content="Supprimer de l'historique" Margin="0,0,8,0" Click="Delete_Click"/>
-                <Button Content="Tout effacer" Click="Clear_Click"/>
+                <Button x:Name="OpenBtn" Content="{l:T 'Open folder'}" Margin="0,0,8,0" Click="Open_Click"/>
+                <Button x:Name="LogBtn" Content="{l:T 'Log'}" Margin="0,0,8,0" Click="Log_Click"/>
+                <Button Content="{l:T 'Export to CSV…'}" Margin="0,0,8,0" Click="Export_Click"/>
+                <Button x:Name="DeleteBtn" Content="{l:T 'Remove from history'}" Margin="0,0,8,0" Click="Delete_Click"/>
+                <Button Content="{l:T 'Clear all'}" Click="Clear_Click"/>
             </StackPanel>
         </DockPanel>
     </Grid>

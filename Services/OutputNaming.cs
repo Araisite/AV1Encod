@@ -40,41 +40,41 @@ public static class OutputNaming
     /// <summary>Jetons reconnus (comme dans Radarr / Sonarr), avec une description pour l'aide.</summary>
     public static readonly (string Token, string Help)[] Tokens =
     [
-        ("{Movie Title}", "Titre du film"),
-        ("{Movie CleanTitle}", "Titre sans apostrophes ni caractères spéciaux"),
-        ("{Movie TitleThe}", "« Film, The »"),
-        ("{Release Year}", "Année du film"),
-        ("{TmdbId}", "Identifiant TMDb (nom du fichier ou du dossier Radarr) — {tmdb-{TmdbId}}"),
-        ("{ImdbId}", "Identifiant IMDb (tt…) — {imdb-{ImdbId}}"),
-        ("{Edition Tags}", "Extended, Director's Cut, IMAX… — {edition-{Edition Tags}}"),
-        ("{Series Title}", "Titre de la série"),
-        ("{Series TitleYear}", "« Série (2024) »"),
-        ("{Series CleanTitle}", "Titre de la série nettoyé"),
-        ("{Series CleanTitleYear}", "« Série 2024 »"),
-        ("{Series TitleWithoutYear}", "Titre sans l'année"),
-        ("{Series Year}", "Année de la série"),
-        ("{season:00}", "Saison : 01"),
-        ("{episode:00}", "Épisode : 03 (multi-épisodes : 01-E03)"),
-        ("{absolute:000}", "Numéro absolu (animes) : 012"),
-        ("{Episode Title}", "Titre de l'épisode"),
-        ("{Episode CleanTitle:90}", "Titre de l'épisode nettoyé, coupé à 90 caractères"),
-        ("{TvdbId}", "Identifiant TVDB (recherche TVmaze)"),
-        ("{TvMazeId}", "Identifiant TVmaze"),
+        ("{Movie Title}", T("Movie title")),
+        ("{Movie CleanTitle}", T("Title without apostrophes or special characters")),
+        ("{Movie TitleThe}", T("“Movie, The”")),
+        ("{Release Year}", T("Movie year")),
+        ("{TmdbId}", T("TMDb ID (file name or Radarr folder) — {tmdb-{TmdbId}}")),
+        ("{ImdbId}", T("IMDb ID (tt…) — {imdb-{ImdbId}}")),
+        ("{Edition Tags}", T("Extended, Director’s Cut, IMAX… — {edition-{Edition Tags}}")),
+        ("{Series Title}", T("Series title")),
+        ("{Series TitleYear}", T("“Series (2024)”")),
+        ("{Series CleanTitle}", T("Cleaned series title")),
+        ("{Series CleanTitleYear}", T("“Series 2024”")),
+        ("{Series TitleWithoutYear}", T("Title without the year")),
+        ("{Series Year}", T("Series year")),
+        ("{season:00}", T("Season: 01")),
+        ("{episode:00}", T("Episode: 03 (multi-episode: 01-E03)")),
+        ("{absolute:000}", T("Absolute number (anime): 012")),
+        ("{Episode Title}", T("Episode title")),
+        ("{Episode CleanTitle:90}", T("Cleaned episode title, cut at 90 characters")),
+        ("{TvdbId}", T("TVDB ID (TVmaze lookup)")),
+        ("{TvMazeId}", T("TVmaze ID")),
         ("{Quality Full}", "WEBDL-2160p, Bluray-1080p Proper, HDTV-720p v2…"),
-        ("{Quality Title}", "Idem sans Proper / Repack / v2"),
-        ("{Custom Formats}", "Plateforme (AMZN, NF…), langues (MULTi, VFF…), HDLight… lus dans le nom source"),
-        ("{MediaInfo AudioLanguages}", "[FR+EN] (rien si seulement anglais) ; filtre : {MediaInfo AudioLanguages:FR+EN}"),
-        ("{MediaInfo AudioLanguagesAll}", "[FR+EN], anglais compris"),
-        ("{MediaInfo SubtitleLanguages}", "[FR+EN] des sous-titres gardés"),
+        ("{Quality Title}", T("Same without Proper / Repack / v2")),
+        ("{Custom Formats}", T("Platform (AMZN, NF…), languages (MULTi, VFF…), HDLight… read from the source name")),
+        ("{MediaInfo AudioLanguages}", T("[FR+EN] (nothing if English only); filter: {MediaInfo AudioLanguages:FR+EN}")),
+        ("{MediaInfo AudioLanguagesAll}", T("[FR+EN], English included")),
+        ("{MediaInfo SubtitleLanguages}", T("[FR+EN] of the kept subtitles")),
         ("{MediaInfo AudioCodec}", "EAC3 Atmos, TrueHD Atmos, DTS-HD MA…"),
         ("{MediaInfo AudioChannels}", "5.1, 7.1…"),
-        ("{MediaInfo VideoCodec}", "Codec du fichier encodé : AV1, x265…"),
-        ("{MediaInfo VideoBitDepth}", "10 ou 8"),
-        ("{MediaInfo VideoDynamicRange}", "HDR (vide en SDR)"),
-        ("{MediaInfo VideoDynamicRangeType}", "DV HDR10, HDR10, HDR10Plus, HLG… (ce qui est conservé)"),
-        ("{Release Group}", "Groupe de la release source — {-Release Group}"),
-        ("{Release Hash}", "Somme de contrôle des releases d'anime [ABCD1234]"),
-        ("{Original Title}", "Nom du fichier source, sans extension"),
+        ("{MediaInfo VideoCodec}", T("Codec of the encoded file: AV1, x265…")),
+        ("{MediaInfo VideoBitDepth}", T("10 or 8")),
+        ("{MediaInfo VideoDynamicRange}", T("HDR (empty for SDR)")),
+        ("{MediaInfo VideoDynamicRangeType}", T("DV HDR10, HDR10, HDR10Plus, HLG… (what is kept)")),
+        ("{Release Group}", T("Group of the source release — {-Release Group}")),
+        ("{Release Hash}", T("Checksum of anime releases [ABCD1234]")),
+        ("{Original Title}", T("Source file name, without extension")),
     ];
 
     // ---------------------------------------------------------------- nom court
@@ -400,7 +400,7 @@ public static class OutputNaming
     {
         if (s is null || e.Bits < 10) return "";
         var dynamicKept = e.KeepsDynamicHdr == true;
-        var dv = s.HasDolbyVision && dynamicKept;
+        var dv = s.KeepableDolbyVision && dynamicKept;
         var hdr10Plus = s.HasHdr10Plus && dynamicKept;
         var pq = s.Transfer == "smpte2084";
         var hlg = s.Transfer == "arib-std-b67";

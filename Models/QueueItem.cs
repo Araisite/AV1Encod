@@ -47,7 +47,7 @@ public sealed class QueueItem : INotifyPropertyChanged
     QueueStatus _status;
     public QueueStatus Status { get => _status; private set { Set(ref _status, value); Notify(nameof(StatusBrush)); } }
 
-    string _statusText = "En attente";
+    string _statusText = T("Waiting");
     public string StatusText { get => _statusText; private set => Set(ref _statusText, value); }
 
     public void SetStatus(QueueStatus status, string text)

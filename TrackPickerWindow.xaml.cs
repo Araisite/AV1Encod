@@ -27,11 +27,11 @@ public partial class TrackPickerWindow : Window
 
         _defSubChk = new CheckBox
         {
-            Content = "Garder le sous-titre « par défaut » de la source comme piste par défaut",
+            Content = T("Keep the source’s “default” subtitle as the default track"),
             IsChecked = keepDefaultSub,
             Margin = new Thickness(0, 10, 0, 0),
             VerticalContentAlignment = VerticalAlignment.Center,
-            ToolTip = "Ex. le sous-titre français « forcé » s'affiche automatiquement pendant les passages en langue étrangère",
+            ToolTip = T("E.g. a “forced” subtitle is shown automatically during foreign-language scenes"),
         };
         _audio = new TrackGroup(true, src.AudioTracks, allAudio, null);
         _subs = new TrackGroup(false, src.SubtitleTracks, allSubs, _defSubChk);
@@ -40,13 +40,13 @@ public partial class TrackPickerWindow : Window
 
         ApplyAllChk.Visibility = otherFiles > 0 ? Visibility.Visible : Visibility.Collapsed;
         ApplyAllChk.IsChecked = otherFiles > 0;
-        ApplyAllText.Text = $"Appliquer aussi aux {otherFiles} autre(s) fichier(s) de la file — pistes retrouvées par langue, titre et codec (sinon par position)";
+        ApplyAllText.Text = T("Also apply to the {0} other file(s) in the queue — tracks matched by language, title and codec (otherwise by position)", otherFiles);
     }
 
     void Ok_Click(object sender, RoutedEventArgs e)
     {
         if (!_audio.KeepAll && _audio.Rows.Count > 0 && !_audio.Rows.Any(r => r.IsChecked) &&
-            MessageBox.Show(this, "Aucune piste audio n'est cochée : le fichier n'aura pas de son.\n\nContinuer ?", Title,
+            MessageBox.Show(this, T("No audio track is checked: the file will have no sound.\n\nContinue?"), Title,
                 MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
         _audio.Commit();
@@ -103,7 +103,7 @@ public sealed class TrackRow : Notifier
     public bool IsDefault => Track.IsDefault;
     public bool IsForced => Track.IsForced;
     public bool HasWarning => !Track.Supported;
-    public string WarningText => Track.IsAudio ? "sera réencodée" : "non pris en charge";
+    public string WarningText => Track.IsAudio ? T("will be re-encoded") : T("not supported");
     public string Tooltip => Track.Description;
 
     public string Details
@@ -113,7 +113,7 @@ public sealed class TrackRow : Notifier
             var parts = new List<string> { $"#{Track.Index}", Lang.Name(Track.Language), PrettyCodec() };
             if (Track.IsAudio)
             {
-                if (Track.Channels.Length > 0) parts.Add(Track.Channels.Replace("(side)", "").Replace("stereo", "stéréo"));
+                if (Track.Channels.Length > 0) parts.Add(Track.Channels.Replace("(side)", "").Replace("stereo", T("stereo")));
                 if (Track.BitrateKbps > 0) parts.Add($"{Track.BitrateKbps:N0} kb/s");
             }
             return string.Join("  ·  ", parts);
@@ -150,25 +150,25 @@ public sealed class TrackGroup : Notifier
 
         var picks = new List<QuickPick>
         {
-            new("Tout", "Cocher toutes les pistes", new RelayCommand(() => SetAll(_ => true))),
-            new(audio ? "Aucune" : "Aucun", "Tout décocher", new RelayCommand(() => SetAll(_ => false))),
+            new(T("All"), T("Check all tracks"), new RelayCommand(() => SetAll(_ => true))),
+            new(T("None"), T("Uncheck all"), new RelayCommand(() => SetAll(_ => false))),
         };
         foreach (var g in tracks.GroupBy(t => t.Language))
         {
             var lang = g.Key;
-            picks.Add(new QuickPick($"{Lang.Badge(lang)}  {g.Count()}", $"Cocher / décocher les pistes {Lang.Name(lang).ToLowerInvariant()}",
+            picks.Add(new QuickPick($"{Lang.Badge(lang)}  {g.Count()}", T("Check / uncheck the {0} tracks", Lang.Name(lang)),
                 new RelayCommand(() => Toggle(r => r.Track.Language == lang))));
         }
         if (!audio && tracks.Any(t => t.IsForced))
-            picks.Add(new QuickPick("Forcés", "Cocher / décocher les sous-titres forcés", new RelayCommand(() => Toggle(r => r.Track.IsForced))));
+            picks.Add(new QuickPick(T("Forced subs"), T("Check / uncheck forced subtitles"), new RelayCommand(() => Toggle(r => r.Track.IsForced))));
         QuickPicks = picks;
 
         KeepAll = keepAll;
     }
 
-    public string Header => _audio ? "Audio" : "Sous-titres";
-    public string KeepAllLabel => _audio ? "Garder toutes les pistes audio" : "Garder tous les sous-titres";
-    public string EmptyText => _audio ? "Aucune piste audio dans ce fichier." : "Aucun sous-titre dans ce fichier.";
+    public string Header => _audio ? "Audio" : T("Subtitles");
+    public string KeepAllLabel => _audio ? T("Keep all audio tracks") : T("Keep all subtitles");
+    public string EmptyText => _audio ? T("No audio track in this file.") : T("No subtitles in this file.");
     public ObservableCollection<TrackRow> Rows { get; }
     public IReadOnlyList<QuickPick> QuickPicks { get; }
     public object? Footer { get; }
@@ -179,10 +179,10 @@ public sealed class TrackGroup : Notifier
     {
         get
         {
-            if (Rows.Count == 0) return "aucune piste";
-            if (KeepAll) return $"toutes ({Rows.Count})";
+            if (Rows.Count == 0) return T("no tracks");
+            if (KeepAll) return T("all ({0})", Rows.Count);
             var n = Rows.Count(r => r.IsChecked);
-            return n == 0 ? $"aucune sur {Rows.Count}" : $"{n} sur {Rows.Count}";
+            return n == 0 ? T("none out of {0}", Rows.Count) : T("{0} out of {1}", n, Rows.Count);
         }
     }
 

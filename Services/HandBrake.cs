@@ -15,14 +15,14 @@ public sealed class EncoderInfo
     public int Bits { get; private set; } = 8;
     public int DefaultQuality { get; private set; } = 22;
     public int MaxQuality { get; private set; } = 51;
-    public string QualityName { get; private set; } = "Qualité";
+    public string QualityName { get; private set; } = T("Quality");
     public string[] PreferredPresets { get; private set; } = ["medium"];
     /// <summary>true = Dolby Vision / HDR10+ conservés par HandBrake ≥ 1.9, null = non garanti, false = perdus.</summary>
     public bool? KeepsDynamicHdr { get; private set; } = false;
     public bool IsMain { get; private set; }
     int Rank { get; set; } = 9;
 
-    public string Title => IsMain ? $"{Family} {Bits}-bit  ·  {Impl}" : $"{Family}  ·  {Impl}  (intermédiaire)";
+    public string Title => IsMain ? $"{Family} {Bits}-bit  ·  {Impl}" : $"{Family}  ·  {Impl}  " + T("(intermediate)");
     public int Order => Rank * 100 + (Bits >= 10 ? 0 : 10) + (IsHardware ? 1 : 0);
     public override string ToString() => $"{Title}  [{Name}]";
 
@@ -66,7 +66,7 @@ public sealed class EncoderInfo
             (e.Family, e.Tag) = l switch
             {
                 _ when l.StartsWith("vp8") => ("VP8", "VP8"),
-                _ when l.StartsWith("ffv1") => ("FFV1 (sans perte)", "FFV1"),
+                _ when l.StartsWith("ffv1") => (T("FFV1 (lossless)"), "FFV1"),
                 _ when l.Contains("prores") => ("ProRes", "PRORES"),
                 _ when l.StartsWith("dnxhr") => ("DNxHR", "DNXHR"),
                 _ when l.StartsWith("mpeg4") => ("MPEG-4", "MPEG4"),

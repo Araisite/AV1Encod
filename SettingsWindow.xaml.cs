@@ -25,12 +25,14 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         _main = main;
         _settings = settings;
-        VersionText.Text = $"Version {Updater.CurrentVersion}";
-        CopyrightText.Text = (Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright ?? "© Araisite") + "   ·   Licence GNU GPL v3";
+        VersionText.Text = T("Version {0}", Updater.CurrentVersion);
+        CopyrightText.Text = (Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright ?? "© Araisite") + "   ·   " + T("GNU GPL v3 license");
         var signer = Environment.ProcessPath is { } exe ? Authenticode.TrustedSigner(exe) : null;
-        SignatureText.Text = signer is null ? "Exécutable non signé"
-            : "Signé par " + (Regex.Match(signer, "CN=([^,]+)") is { Success: true } m ? m.Groups[1].Value.Trim('"') : signer);
-        if (Updater.InstalledByMsi) SignatureText.Text += "   ·   installé (MSI)";
+        SignatureText.Text = signer is null ? T("Unsigned executable")
+            : T("Signed by {0}", Regex.Match(signer, "CN=([^,]+)") is { Success: true } m ? m.Groups[1].Value.Trim('"') : signer);
+        if (Updater.InstalledByMsi) SignatureText.Text += "   ·   " + T("installed (MSI)");
+        LanguageBox.ItemsSource = Loc.Languages;
+        LanguageBox.SelectedValue = Loc.Current;
         AutoCheckChk.IsChecked = settings.CheckUpdatesAtStartup == true;
         MovieTemplateBox.Text = settings.MovieTemplate;
         SeriesTemplateBox.Text = settings.SeriesTemplate;
@@ -43,6 +45,20 @@ public partial class SettingsWindow : Window
         if (knownRelease is not null) ShowRelease(knownRelease);
         _ready = true;
         UpdateNamingPreview();
+    }
+
+    // ------------------------------------------------------------------ langue
+
+    /// <summary>Les textes sont traduits à la création des fenêtres : la nouvelle langue s'applique au redémarrage.</summary>
+    void Language_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_ready || LanguageBox.SelectedValue is not string code) return;
+        _settings.Language = code;
+        _settings.Save();
+        if (code == Loc.Current) return;
+        if (MessageBox.Show(this, T("Restart AV1 Encod now to switch the language?"), Title,
+                MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            _main.Restart();
     }
 
     // ------------------------------------------------------------------ nommage
@@ -113,19 +129,19 @@ public partial class SettingsWindow : Window
         var sample = _main.NamingSample(kind);
         var ctx = sample is not null ? _main.NamingContextFor(sample) : OutputNaming.Sample(enc, kind);
         var name = OutputNaming.Render(template, ctx, out var unknown);
-        var text = "→ " + (string.IsNullOrWhiteSpace(name) ? "(vide : le nom court sera utilisé)" : name + ".mkv");
-        if (sample is null) text += "   (exemple)";
-        if (unknown.Count > 0) text += "\n⚠ Jeton(s) inconnu(s) ignoré(s) : " + string.Join(", ", unknown.Distinct());
+        var text = "→ " + (string.IsNullOrWhiteSpace(name) ? T("(empty: the short name will be used)") : name + ".mkv");
+        if (sample is null) text += "   " + T("(example)");
+        if (unknown.Count > 0) text += "\n⚠ " + T("Unknown token(s) ignored: {0}", string.Join(", ", unknown.Distinct()));
         return text;
     }
 
     void RefreshTools()
     {
-        var rows = _main.ToolStatus().Select(t => new ToolRow(t.Name, t.Path is not null, t.Path is null ? "introuvable" : t.Detail)).ToList();
+        var rows = _main.ToolStatus().Select(t => new ToolRow(t.Name, t.Path is not null, t.Path is null ? T("not found") : t.Detail)).ToList();
         ToolsList.ItemsSource = rows;
         var missing = rows.Count(r => !r.Found);
         InstallBtn.IsEnabled = missing > 0;
-        InstallBtn.Content = missing > 0 ? "Installer les outils manquants" : "Tous les outils sont installés";
+        InstallBtn.Content = missing > 0 ? T("Install missing tools") : T("All tools are installed");
     }
 
     // ------------------------------------------------------------------ mises à jour
@@ -133,16 +149,16 @@ public partial class SettingsWindow : Window
     async void Check_Click(object sender, RoutedEventArgs e)
     {
         CheckBtn.IsEnabled = false;
-        UpdateStatus.Text = "Recherche en cours…";
+        UpdateStatus.Text = T("Checking for updates…");
         try
         {
             var r = await Updater.GetLatestAsync();
-            if (r is null) { UpdateStatus.Text = "Aucune version publiée pour le moment."; return; }
+            if (r is null) { UpdateStatus.Text = T("No version published yet."); return; }
             ShowRelease(r);
         }
         catch (Exception ex)
         {
-            UpdateStatus.Text = "Impossible de vérifier les mises à jour (connexion internet ?) : " + ex.Message;
+            UpdateStatus.Text = T("Cannot check for updates (internet connection?): {0}", ex.Message);
         }
         finally { CheckBtn.IsEnabled = true; }
     }
@@ -152,8 +168,8 @@ public partial class SettingsWindow : Window
         _release = r;
         var newer = Updater.IsNewer(r);
         UpdateStatus.Text = newer
-            ? $"Nouvelle version disponible : {r.Version} (vous avez la {Updater.CurrentVersion})."
-            : $"Vous avez la dernière version ({Updater.CurrentVersion}).";
+            ? T("New version available: {0} (you have {1}).", r.Version, Updater.CurrentVersion)
+            : T("You have the latest version ({0}).", Updater.CurrentVersion);
         UpdateBtn.Visibility = newer ? Visibility.Visible : Visibility.Collapsed;
         UpdateBtn.IsEnabled = r.Download is not null;
         NotesText.Text = string.IsNullOrWhiteSpace(r.Notes) ? r.Name : r.Notes.Trim();
@@ -165,14 +181,14 @@ public partial class SettingsWindow : Window
         if (_release is null) return;
         UpdateBtn.IsEnabled = CheckBtn.IsEnabled = false;
         UpdateProgress.Visibility = Visibility.Visible;
-        UpdateStatus.Text = $"Téléchargement de la version {_release.Version}…";
+        UpdateStatus.Text = T("Downloading version {0}…", _release.Version);
         try
         {
             await _main.ApplyUpdateAsync(_release, new Progress<double>(p => UpdateProgress.Value = p));
         }
         catch (Exception ex)
         {
-            UpdateStatus.Text = "La mise à jour a échoué : " + ex.Message;
+            UpdateStatus.Text = T("The update failed: {0}", ex.Message);
             UpdateProgress.Visibility = Visibility.Collapsed;
             UpdateBtn.IsEnabled = CheckBtn.IsEnabled = true;
         }
@@ -192,7 +208,7 @@ public partial class SettingsWindow : Window
         InstallBtn.IsEnabled = false;
         InstallStatus.Visibility = Visibility.Visible;
         var ok = await _main.InstallMissingToolsAsync(s => InstallStatus.Text = s);
-        InstallStatus.Text = ok ? "Outils installés." : InstallStatus.Text;
+        InstallStatus.Text = ok ? T("Tools installed.") : InstallStatus.Text;
         RefreshTools();
     }
 
@@ -203,6 +219,7 @@ public partial class SettingsWindow : Window
     void OpenReleases_Click(object sender, RoutedEventArgs e) => Shell.OpenUrl(Updater.ReleasesUrl);
     void OpenIssues_Click(object sender, RoutedEventArgs e) => Shell.OpenUrl(Updater.RepoUrl + "/issues");
     void OpenLicense_Click(object sender, RoutedEventArgs e) => Shell.OpenUrl(Updater.RepoUrl + "/blob/main/LICENSE");
-    void OpenPrivacy_Click(object sender, RoutedEventArgs e) => Shell.OpenUrl(Updater.RepoUrl + "#confidentialité");
+    void OpenPrivacy_Click(object sender, RoutedEventArgs e) =>
+        Shell.OpenUrl(Loc.Current == "fr" ? Updater.RepoUrl + "/blob/main/README.fr.md#confidentialité" : Updater.RepoUrl + "#privacy");
     void Close_Click(object sender, RoutedEventArgs e) => Close();
 }
