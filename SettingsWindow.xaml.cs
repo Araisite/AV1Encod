@@ -1,5 +1,5 @@
-using System.Diagnostics;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -11,10 +11,8 @@ public partial class SettingsWindow : Window
 {
     public sealed record ToolRow(string Name, bool Found, string Detail)
     {
-        static readonly Brush Green = Frozen(22, 128, 61), Red = Frozen(220, 38, 38);
-        static SolidColorBrush Frozen(byte r, byte g, byte b) { var x = new SolidColorBrush(Color.FromRgb(r, g, b)); x.Freeze(); return x; }
         public string Symbol => Found ? "✔" : "✖";
-        public Brush Brush => Found ? Green : Red;
+        public Brush Brush => Found ? Palette.Green : Palette.Red;
     }
 
     readonly MainWindow _main;
@@ -31,7 +29,8 @@ public partial class SettingsWindow : Window
         CopyrightText.Text = (Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright ?? "© Araisite") + "   ·   Licence GNU GPL v3";
         var signer = Environment.ProcessPath is { } exe ? Authenticode.TrustedSigner(exe) : null;
         SignatureText.Text = signer is null ? "Exécutable non signé"
-            : "Signé par " + (System.Text.RegularExpressions.Regex.Match(signer, "CN=([^,]+)") is { Success: true } m ? m.Groups[1].Value.Trim('"') : signer);
+            : "Signé par " + (Regex.Match(signer, "CN=([^,]+)") is { Success: true } m ? m.Groups[1].Value.Trim('"') : signer);
+        if (Updater.InstalledByMsi) SignatureText.Text += "   ·   installé (MSI)";
         AutoCheckChk.IsChecked = settings.CheckUpdatesAtStartup == true;
         MovieTemplateBox.Text = settings.MovieTemplate;
         SeriesTemplateBox.Text = settings.SeriesTemplate;
@@ -58,7 +57,7 @@ public partial class SettingsWindow : Window
         SaveNaming();
     }
 
-    void Template_Changed(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    void Template_Changed(object sender, TextChangedEventArgs e)
     {
         if (!_ready) return;
         _settings.MovieTemplate = MovieTemplateBox.Text;
@@ -156,7 +155,7 @@ public partial class SettingsWindow : Window
             ? $"Nouvelle version disponible : {r.Version} (vous avez la {Updater.CurrentVersion})."
             : $"Vous avez la dernière version ({Updater.CurrentVersion}).";
         UpdateBtn.Visibility = newer ? Visibility.Visible : Visibility.Collapsed;
-        UpdateBtn.IsEnabled = r.AssetUrl is not null;
+        UpdateBtn.IsEnabled = r.Download is not null;
         NotesText.Text = string.IsNullOrWhiteSpace(r.Notes) ? r.Name : r.Notes.Trim();
         NotesBox.Visibility = newer ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -197,23 +196,13 @@ public partial class SettingsWindow : Window
         RefreshTools();
     }
 
-    void OpenLogs_Click(object sender, RoutedEventArgs e) => OpenFolder(AppSettings.LogDir);
-    void OpenSettingsDir_Click(object sender, RoutedEventArgs e) => OpenFolder(AppSettings.AppDir);
+    void OpenLogs_Click(object sender, RoutedEventArgs e) => Shell.OpenFolder(AppSettings.LogDir);
+    void OpenSettingsDir_Click(object sender, RoutedEventArgs e) => Shell.OpenFolder(AppSettings.AppDir);
 
-    static void OpenFolder(string dir)
-    {
-        try
-        {
-            Directory.CreateDirectory(dir);
-            Process.Start("explorer.exe", $"\"{dir}\"");
-        }
-        catch { }
-    }
-
-    void OpenRepo_Click(object sender, RoutedEventArgs e) => Updater.OpenUrl(Updater.RepoUrl);
-    void OpenReleases_Click(object sender, RoutedEventArgs e) => Updater.OpenUrl(Updater.ReleasesUrl);
-    void OpenIssues_Click(object sender, RoutedEventArgs e) => Updater.OpenUrl(Updater.RepoUrl + "/issues");
-    void OpenLicense_Click(object sender, RoutedEventArgs e) => Updater.OpenUrl(Updater.RepoUrl + "/blob/main/LICENSE");
-    void OpenPrivacy_Click(object sender, RoutedEventArgs e) => Updater.OpenUrl(Updater.RepoUrl + "#confidentialité");
+    void OpenRepo_Click(object sender, RoutedEventArgs e) => Shell.OpenUrl(Updater.RepoUrl);
+    void OpenReleases_Click(object sender, RoutedEventArgs e) => Shell.OpenUrl(Updater.ReleasesUrl);
+    void OpenIssues_Click(object sender, RoutedEventArgs e) => Shell.OpenUrl(Updater.RepoUrl + "/issues");
+    void OpenLicense_Click(object sender, RoutedEventArgs e) => Shell.OpenUrl(Updater.RepoUrl + "/blob/main/LICENSE");
+    void OpenPrivacy_Click(object sender, RoutedEventArgs e) => Shell.OpenUrl(Updater.RepoUrl + "#confidentialité");
     void Close_Click(object sender, RoutedEventArgs e) => Close();
 }

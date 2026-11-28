@@ -11,19 +11,6 @@ public enum QueueStatus { Pending, Analyzing, Ready, Warning, Error, Skipped, En
 /// <summary>Un fichier de la file d'attente (un film, ou un épisode de série).</summary>
 public sealed class QueueItem : INotifyPropertyChanged
 {
-    static SolidColorBrush Frozen(byte r, byte g, byte b)
-    {
-        var br = new SolidColorBrush(Color.FromRgb(r, g, b));
-        br.Freeze();
-        return br;
-    }
-
-    static readonly SolidColorBrush Gray = Frozen(107, 114, 128);
-    static readonly SolidColorBrush Green = Frozen(22, 128, 61);
-    static readonly SolidColorBrush Orange = Frozen(217, 119, 6);
-    static readonly SolidColorBrush Red = Frozen(220, 38, 38);
-    static readonly SolidColorBrush Blue = Frozen(37, 99, 235);
-
     public QueueItem(string path)
     {
         SourcePath = path;
@@ -71,11 +58,11 @@ public sealed class QueueItem : INotifyPropertyChanged
 
     public Brush StatusBrush => Status switch
     {
-        QueueStatus.Ready or QueueStatus.Done => Green,
-        QueueStatus.Warning => Orange,
-        QueueStatus.Error or QueueStatus.Failed => Red,
-        QueueStatus.Encoding or QueueStatus.Analyzing => Blue,
-        _ => Gray,
+        QueueStatus.Ready or QueueStatus.Done => Palette.Green,
+        QueueStatus.Warning => Palette.Orange,
+        QueueStatus.Error or QueueStatus.Failed => Palette.Red,
+        QueueStatus.Encoding or QueueStatus.Analyzing => Palette.Blue,
+        _ => Palette.Gray,
     };
 
     /// <summary>Encodable : analysé sans erreur bloquante et pas encore traité.</summary>

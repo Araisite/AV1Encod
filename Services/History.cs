@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace AV1Encod.Services;
 
 /// <summary>Un encodage terminé (réussi, en échec ou annulé).</summary>
@@ -36,30 +34,10 @@ public sealed class HistoryEntry
 public static class History
 {
     static readonly string FilePath = Path.Combine(AppSettings.AppDir, "history.json");
-    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
-    public static List<HistoryEntry> Load()
-    {
-        try
-        {
-            if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<List<HistoryEntry>>(File.ReadAllText(FilePath)) ?? [];
-        }
-        catch { }
-        return [];
-    }
+    public static List<HistoryEntry> Load() => JsonFile.Load<List<HistoryEntry>>(FilePath) ?? [];
 
-    public static void Save(List<HistoryEntry> entries)
-    {
-        try
-        {
-            Directory.CreateDirectory(AppSettings.AppDir);
-            var tmp = FilePath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(entries, Json));
-            File.Move(tmp, FilePath, overwrite: true); // pas de fichier à moitié écrit si le PC s'éteint
-        }
-        catch { }
-    }
+    public static void Save(List<HistoryEntry> entries) => JsonFile.Save(FilePath, entries);
 
     public static void Append(HistoryEntry e)
     {

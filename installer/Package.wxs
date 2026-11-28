@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Installation « pour tous les utilisateurs » dans C:\Program Files\AV1 Encod (une demande UAC), raccourcis menu Démarrer
+  et bureau, désinstallation depuis Paramètres → Applications. Une version plus récente remplace l'ancienne (MajorUpgrade).
+  L'UpgradeCode ne doit JAMAIS changer : c'est lui qui relie les versions entre elles.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="AV1 Encod"
+           Manufacturer="Araisite"
+           Version="$(Version)"
+           UpgradeCode="9CA0B1FC-DFAF-4E65-8609-1DA97AAE702C"
+           Scope="perMachine"
+           Language="1036">
+
+    <MajorUpgrade DowngradeErrorMessage="Une version plus récente d'AV1 Encod est déjà installée." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- l'id doit finir comme le fichier ciblé (.exe) pour les raccourcis « annoncés » ; l'exe contient app.ico -->
+    <Icon Id="AppIcon.exe" SourceFile="$(PublishDir)AV1Encod.exe" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.exe" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Araisite/AV1Encod" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/Araisite/AV1Encod/issues" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/Araisite/AV1Encod/releases" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="AV1 Encod" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Feature Id="Main" Title="AV1 Encod">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="Shortcuts" />
+    </Feature>
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Component>
+        <File Id="AppExe" Source="$(PublishDir)AV1Encod.exe" KeyPath="yes">
+          <Shortcut Name="AV1 Encod" Description="Réencoder films et séries en AV1" Directory="ProgramMenuFolder"
+                    WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="AppIcon.exe" />
+          <Shortcut Name="AV1 Encod" Description="Réencoder films et séries en AV1" Directory="DesktopFolder"
+                    WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="AppIcon.exe" />
+        </File>
+      </Component>
+      <!-- reste de l'application .NET publiée (runtime compris : pas besoin d'installer .NET) -->
+      <Files Include="$(PublishDir)**">
+        <Exclude Files="$(PublishDir)AV1Encod.exe" />
+      </Files>
+    </ComponentGroup>
+
+    <!-- lu par l'application : installée par le MSI → les mises à jour passent par un nouveau MSI -->
+    <Component Id="Shortcuts" Directory="INSTALLFOLDER">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\Araisite\AV1 Encod" Name="InstallFolder" Type="string"
+                     Value="[INSTALLFOLDER]" KeyPath="yes" />
+    </Component>
+
+    <!-- interface : bienvenue + licence, puis « Lancer AV1 Encod » coché à la fin -->
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Lancer AV1 Encod" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#AppExe]" />
+    <CustomAction Id="LaunchApp" BinaryRef="Wix4UtilCA_X64" DllEntry="WixShellExec" Impersonate="yes" />
+    <UI>
+      <ui:WixUI Id="WixUI_Minimal" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApp"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
+  </Package>
+</Wix>

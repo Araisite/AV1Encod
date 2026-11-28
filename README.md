@@ -6,8 +6,9 @@
 
 <p align="center">
   Réencodez vos films et vos séries en <b>AV1</b> en quelques clics, sans perdre le HDR, le Dolby Vision, les pistes audio ni les sous-titres.<br>
-  <a href="https://github.com/Araisite/AV1Encod/releases/latest/download/AV1Encod.exe"><b>⬇ Télécharger AV1Encod.exe</b></a>
-  · Windows 10 / 11 (64 bits) · gratuit et libre (GPL-3.0)
+  <a href="https://github.com/Araisite/AV1Encod/releases/latest/download/AV1Encod.msi"><b>⬇ Installateur (AV1Encod.msi)</b></a>
+  · <a href="https://github.com/Araisite/AV1Encod/releases/latest/download/AV1Encod.exe">version portable (AV1Encod.exe)</a><br>
+  Windows 10 / 11 (64 bits) · gratuit et libre (GPL-3.0)
   · <a href="#code-signing-policy">Code signing policy</a>
 </p>
 
@@ -50,14 +51,15 @@ HandBrakeCLI -i "film.mkv" -o "film.AV1.mkv" -f av_mkv -e svt_av1_10bit --encode
 
 ## Installation
 
-1. **Téléchargez [`AV1Encod.exe`](https://github.com/Araisite/AV1Encod/releases/latest/download/AV1Encod.exe)** (page des versions : [Releases](https://github.com/Araisite/AV1Encod/releases)).
-   C'est un fichier unique : rien à décompresser, pas besoin d'installer .NET. Rangez-le où vous voulez, par exemple dans `Documents\AV1 Encod\`, et créez un raccourci sur le bureau (clic droit → *Envoyer vers* → *Bureau*).
+1. **Téléchargez l'une des deux versions** (page des versions : [Releases](https://github.com/Araisite/AV1Encod/releases)) — pas besoin d'installer .NET dans les deux cas :
+   - **[`AV1Encod.msi`](https://github.com/Araisite/AV1Encod/releases/latest/download/AV1Encod.msi)** (recommandé) : installateur classique. Double-cliquez dessus, acceptez la licence puis la demande de Windows (droits administrateur) : AV1 Encod est installé dans `C:\Program Files\AV1 Encod`, avec un raccourci dans le menu Démarrer et sur le bureau.
+   - **[`AV1Encod.exe`](https://github.com/Araisite/AV1Encod/releases/latest/download/AV1Encod.exe)** (portable) : un fichier unique, sans installation. Rangez-le où vous voulez, par exemple dans `Documents\AV1 Encod\`, et créez un raccourci sur le bureau (clic droit → *Envoyer vers* → *Bureau*).
 
-2. **Premier lancement : avertissement de Windows.** L'application n'est pas signée (un certificat coûte plusieurs centaines d'euros par an), Windows affiche donc :
+2. **Premier lancement : avertissement de Windows.** Tant que les fichiers ne sont pas signés (voir [Code signing policy](#code-signing-policy)), Windows affiche :
 
    > *Windows a protégé votre ordinateur*
 
-   Cliquez sur **Informations complémentaires** puis **Exécuter quand même**. Cet avertissement n'apparaît qu'une fois.
+   Cliquez sur **Informations complémentaires** puis **Exécuter quand même**. Cet avertissement n'apparaît qu'une fois. Si l'antivirus supprime le fichier, voir [Questions fréquentes](#questions-fréquentes).
 
 3. **Installation des outils.** Au premier lancement, AV1 Encod propose d'installer automatiquement les deux outils gratuits dont il a besoin :
    - **HandBrake CLI** — l'encodage ;
@@ -84,7 +86,7 @@ C'est tout.
 
 **Désinstaller** :
 
-1. supprimer `AV1Encod.exe` et le dossier `%APPDATA%\AV1Encod` (réglages et journaux) ;
+1. version installée : **Paramètres Windows → Applications → AV1 Encod → Désinstaller** ; version portable : supprimer `AV1Encod.exe`. Dans les deux cas, supprimer aussi le dossier `%APPDATA%\AV1Encod` (réglages, historique et journaux) si vous ne comptez pas réinstaller ;
 2. si vous n'en avez plus besoin, désinstaller aussi les outils : `winget uninstall HandBrake.HandBrake.CLI` et `winget uninstall Gyan.FFmpeg`.
 
 ## Utilisation
@@ -146,7 +148,7 @@ Le bouton **Historique** (en haut à droite) liste tous les encodages terminés,
 
 ## Mises à jour
 
-Si vous l'avez accepté au premier lancement, AV1 Encod vérifie au démarrage s'il existe une nouvelle version et affiche un bandeau **Mettre à jour** : l'application télécharge la nouvelle version, se remplace et redémarre toute seule. On peut aussi vérifier à la main dans **⚙ Paramètres → Mises à jour** (et y activer ou désactiver la vérification automatique).
+Si vous l'avez accepté au premier lancement, AV1 Encod vérifie au démarrage s'il existe une nouvelle version et affiche un bandeau **Mettre à jour** : la version portable télécharge le nouvel exe, se remplace et redémarre toute seule ; la version installée télécharge le nouvel installateur et le lance (acceptez la demande de Windows, la nouvelle version démarre à la fin). On peut aussi vérifier à la main dans **⚙ Paramètres → Mises à jour** (et y activer ou désactiver la vérification automatique).
 
 Dès que les versions sont signées, une mise à jour qui ne serait pas signée par le même éditeur est **refusée**.
 
@@ -160,7 +162,11 @@ Dès que les versions sont signées, une mise à jour qui ne serait pas signée 
 
 **Avertissement « durée très courte » ou « débit très faible ».** Le fichier est peut-être un *sample* ou un téléchargement incomplet : vérifiez avant d'encoder.
 
-**Mon antivirus bloque l'exe.** Faux positif fréquent sur les applications non signées. L'exe est construit automatiquement par GitHub à partir du code de ce dépôt (voir l'onglet *Actions*).
+**Mon antivirus bloque l'exe.** Faux positif fréquent sur les applications récentes et non signées, surtout les exe « tout-en-un » qui se décompressent au lancement comme la version portable. Les fichiers sont construits automatiquement par GitHub à partir du code de ce dépôt (voir l'onglet *Actions*). Dans l'ordre :
+
+1. essayez l'**installateur `AV1Encod.msi`** : l'application y est en fichiers séparés, ce qui déclenche beaucoup moins les antivirus ;
+2. si Microsoft Defender le supprime quand même, signalez le faux positif à Microsoft : [formulaire de soumission](https://www.microsoft.com/wdsi/filesubmission) (« Software developer » ou « Home customer », fichier + « Incorrectly detected as malware ») — la détection est en général retirée en quelques jours pour tout le monde ;
+3. sur un PC où le **Contrôle intelligent des applications** (*Smart App Control*, Windows 11) est activé, aucun fichier non signé ne peut être lancé, exe comme MSI : il faudra attendre les versions signées.
 
 **Où sont les journaux ?** `%APPDATA%\AV1Encod\logs` (un fichier par encodage), accessibles aussi depuis le bouton *Journal* ou *⚙ Paramètres*.
 
@@ -175,7 +181,7 @@ Concrètement, AV1 Encod ne contient aucune télémétrie ni statistique d'utili
 | Quand | Vers | Ce qui est envoyé |
 |---|---|---|
 | Vérification des mises à jour (au démarrage si vous l'avez accepté, ou bouton *Rechercher une mise à jour*) | API GitHub (`api.github.com`) | une requête HTTP standard (adresse IP, version d'AV1 Encod dans l'en-tête *User-Agent*) |
-| Bouton *Mettre à jour* | GitHub (téléchargement de l'exe) | idem |
+| Bouton *Mettre à jour* | GitHub (téléchargement de l'exe ou du MSI) | idem |
 | Installation des outils (si vous acceptez) | winget / dépôts de paquets Microsoft, puis sites de HandBrake et FFmpeg | requêtes de téléchargement de winget |
 | Recherche des infos de séries (option *Chercher les infos des séries sur TVmaze*, désactivée par défaut) | API TVmaze (`api.tvmaze.com`) | le **nom de la série** tiré du nom de fichier, une fois par série |
 
@@ -200,7 +206,8 @@ Prérequis : [.NET 10 SDK](https://dotnet.microsoft.com/download), Windows.
 
 ```powershell
 dotnet run                    # lancer en développement
-.\build.ps1                   # exe autonome dans .\dist\AV1Encod.exe
+.\build.ps1                   # exe portable dans .\dist\AV1Encod.exe
+.\build.ps1 -Msi              # + installateur dans .\dist\AV1Encod.msi (WiX, téléchargé automatiquement par NuGet)
 ```
 
 Organisation du code :
@@ -214,8 +221,9 @@ Organisation du code :
 | `Services/HandBrake.cs` | détection des encodeurs et presets de HandBrakeCLI |
 | `Services/EncodeOptions.cs` | construction de la ligne de commande HandBrakeCLI |
 | `Services/OutputVerifier.cs` | vérification du fichier produit |
-| `Services/Updater.cs` | mises à jour via les Releases GitHub |
+| `Services/Updater.cs` | mises à jour via les Releases GitHub (exe portable ou MSI) |
 | `Services/ToolInstaller.cs` | installation de HandBrakeCLI / FFmpeg avec winget |
+| `installer/` | installateur MSI ([WiX](https://wixtoolset.org)) ; son `UpgradeCode` ne doit jamais changer |
 
 **Publier une nouvelle version** : poussez un tag, GitHub Actions construit l'exe et crée la Release ; les applications installées la proposent ensuite d'elles-mêmes.
 

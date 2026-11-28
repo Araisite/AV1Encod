@@ -37,23 +37,49 @@ public sealed class AppSettings
     /// <summary>null = pas encore demandé : la question est posée au premier lancement (aucun accès réseau sans accord).</summary>
     public bool? CheckUpdatesAtStartup { get; set; }
 
-    public static AppSettings Load()
+    public static AppSettings Load() => JsonFile.Load<AppSettings>(FilePath) ?? new AppSettings();
+
+    public void Save() => JsonFile.Save(FilePath, this);
+
+    /// <summary>true si <paramref name="path"/> est un journal d'encodage (.log) du dossier des journaux.</summary>
+    public static bool IsLogFile(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return false;
+        try
+        {
+            var full = Path.GetFullPath(path);
+            return full.StartsWith(Path.GetFullPath(LogDir) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+                   full.EndsWith(".log", StringComparison.OrdinalIgnoreCase) && File.Exists(full);
+        }
+        catch { return false; }
+    }
+}
+
+/// <summary>Fichiers JSON de l'application (réglages, historique) : lecture tolérante, écriture atomique.</summary>
+public static class JsonFile
+{
+    static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
+
+    /// <returns>null si le fichier n'existe pas ou est illisible</returns>
+    public static T? Load<T>(string path) where T : class
     {
         try
         {
-            if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+            if (File.Exists(path)) return JsonSerializer.Deserialize<T>(File.ReadAllText(path));
         }
         catch { }
-        return new AppSettings();
+        return null;
     }
 
-    public void Save()
+    /// <summary>Écrit dans un fichier temporaire puis le renomme : pas de fichier à moitié écrit si le PC s'éteint.</summary>
+    public static void Save<T>(string path, T value)
     {
         try
         {
-            Directory.CreateDirectory(AppDir);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(value, Options));
+            File.Move(tmp, path, overwrite: true);
         }
         catch { }
     }

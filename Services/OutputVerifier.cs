@@ -58,20 +58,19 @@ public static class OutputVerifier
 
         var trc = v.S("color_transfer");
         var hdr = trc switch { "smpte2084" => "HDR10", "arib-std-b67" => "HLG", _ => "SDR" };
+        // métadonnées Dolby Vision (RPU) de la piste produite
         var dvOut = v.A("side_data_list").Cast<JsonElement?>()
             .FirstOrDefault(s => s!.Value.S("side_data_type") is { } st && (st.Contains("DOVI") || st.Contains("Dolby Vision")));
         if (dvOut is { } dvo) hdr = $"DV {dvo.S("dv_profile")}.{dvo.S("dv_bl_signal_compatibility_id")}" + (hdr == "SDR" ? "" : " · " + hdr);
 
         if (e.Hdr)
         {
-            if (v.S("color_transfer") == e.Source.Transfer) rep.Ok($"HDR conservé (transfert {v.S("color_transfer")})");
-            else rep.Warn($"HDR non retrouvé (transfert : {v.S("color_transfer")})");
+            if (trc == e.Source.Transfer) rep.Ok($"HDR conservé (transfert {trc})");
+            else rep.Warn($"HDR non retrouvé (transfert : {trc})");
         }
         if (e.DolbyVision)
         {
-            var dv = v.A("side_data_list").Cast<JsonElement?>()
-                .FirstOrDefault(s => s!.Value.S("side_data_type") is { } st && (st.Contains("DOVI") || st.Contains("Dolby Vision")));
-            if (dv is { } d) rep.Ok($"Dolby Vision conservé (profil {d.S("dv_profile")}.{d.S("dv_bl_signal_compatibility_id")})");
+            if (dvOut is { } d) rep.Ok($"Dolby Vision conservé (profil {d.S("dv_profile")}.{d.S("dv_bl_signal_compatibility_id")})");
             else rep.Warn("Dolby Vision absent du fichier de sortie");
         }
         if (e.Hdr10Plus)

@@ -20,7 +20,15 @@
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
     <!-- version produit = « 1.2.0 » tout court (SignPath exige la même valeur sur tous les fichiers signés d'une version) -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- interface en français : inutile d'embarquer les ressources de .NET / WPF dans 13 autres langues -->
+    <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- projet de l'installateur MSI (WiX) : construit à part par build.ps1 -Msi -->
+    <Compile Remove="installer\**" />
+    <None Remove="installer\**" />
+  </ItemGroup>
 
   <ItemGroup>
     <Using Include="System.IO" />

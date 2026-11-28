@@ -1,6 +1,6 @@
 # Publier une version :  git tag v1.2.0  &&  git push origin v1.2.0
-# → construit AV1Encod.exe (autonome), le fait signer par SignPath si c'est configuré,
-#   et crée la Release GitHub avec l'exe en pièce jointe.
+# → construit AV1Encod.exe (portable) et AV1Encod.msi (installateur), les fait signer par SignPath si c'est configuré,
+#   et crée la Release GitHub avec les deux fichiers en pièces jointes.
 # Les applis déjà installées la proposent ensuite d'elles-mêmes (⚙ Paramètres → Mises à jour).
 #
 # Signature (voir docs/signpath.md) : active dès que le secret SIGNPATH_API_TOKEN existe.
@@ -21,6 +21,8 @@ jobs:
     runs-on: windows-latest
     env:
       SIGNING_ENABLED: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+      # jamais « ${{ github.ref_name }} » directement dans un script : passé par variable d'environnement
+      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v7
 
@@ -30,15 +32,19 @@ jobs:
 
       - name: Build
         shell: pwsh
-        run: ./build.ps1 -Version ('${{ github.ref_name }}'.TrimStart('v'))
+        run: |
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') { throw "Tag inattendu : $env:TAG (attendu : v1.2.3)" }
+          ./build.ps1 -Version $env:TAG.Substring(1) -Msi
 
-      - name: Upload unsigned exe (for SignPath)
+      - name: Upload unsigned files (for SignPath)
         id: upload-unsigned
         if: env.SIGNING_ENABLED == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: AV1Encod-unsigned
-          path: dist/AV1Encod.exe
+          path: |
+            dist/AV1Encod.exe
+            dist/AV1Encod.msi
           if-no-files-found: error
 
       - name: Sign with SignPath
@@ -56,24 +62,27 @@ jobs:
           wait-for-completion-timeout-in-seconds: 3600
           output-artifact-directory: signed
 
-      - name: Use signed exe
+      - name: Use signed files
         if: env.SIGNING_ENABLED == 'true'
         shell: pwsh
         run: |
-          Copy-Item signed/AV1Encod.exe dist/AV1Encod.exe -Force
-          $sig = Get-AuthenticodeSignature dist/AV1Encod.exe
-          if ($sig.Status -ne 'Valid') { throw "Signature invalide : $($sig.Status) $($sig.StatusMessage)" }
-          "Signé par : $($sig.SignerCertificate.Subject)"
+          foreach ($name in 'AV1Encod.exe', 'AV1Encod.msi') {
+            Copy-Item "signed/$name" "dist/$name" -Force
+            $sig = Get-AuthenticodeSignature "dist/$name"
+            if ($sig.Status -ne 'Valid') { throw "Signature invalide ($name) : $($sig.Status) $($sig.StatusMessage)" }
+            "$name signé par : $($sig.SignerCertificate.Subject)"
+          }
 
       - name: Publish release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           $notes = if ($env:SIGNING_ENABLED -eq 'true') {
-            "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org) — [Code signing policy](https://github.com/${{ github.repository }}#code-signing-policy)"
+            "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org) — [Code signing policy](https://github.com/$env:REPO#code-signing-policy)"
           } else {
-            "Exécutable non signé : Windows peut afficher « Windows a protégé votre ordinateur » → *Informations complémentaires* → *Exécuter quand même*."
+            "Fichiers non signés : Windows peut afficher « Windows a protégé votre ordinateur » → *Informations complémentaires* → *Exécuter quand même*."
           }
-          gh release create '${{ github.ref_name }}' dist/AV1Encod.exe `
-            --title 'AV1 Encod ${{ github.ref_name }}' --notes $notes --generate-notes
+          $notes += "`n`n**AV1Encod.msi** : installateur (Program Files, menu Démarrer, désinstallation depuis Paramètres → Applications). **AV1Encod.exe** : version portable, un seul fichier."
+          gh release create $env:TAG dist/AV1Encod.exe dist/AV1Encod.msi --title "AV1 Encod $env:TAG" --notes $notes --generate-notes

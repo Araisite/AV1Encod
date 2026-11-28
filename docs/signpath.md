@@ -23,7 +23,7 @@ Formulaire : <https://signpath.org/apply>. Informations utiles :
 | Page de téléchargement | https://github.com/Araisite/AV1Encod/releases |
 | Description | Interface Windows (WPF/.NET) pour réencoder films et séries en AV1 avec HandBrakeCLI |
 | Système de build | GitHub Actions (runners hébergés par GitHub) |
-| Fichier signé | `AV1Encod.exe` (exécutable .NET autonome, un seul fichier) |
+| Fichiers signés | `AV1Encod.exe` (exécutable .NET autonome, un seul fichier) et `AV1Encod.msi` (installateur WiX, contenant lui aussi `AV1Encod.exe`) |
 
 L'acceptation est à leur discrétion : pour un exécutable, ils demandent une certaine réputation vérifiable du projet
 (utilisateurs, étoiles, activité). Un projet très récent peut être refusé ou mis en attente.
@@ -33,9 +33,11 @@ L'acceptation est à leur discrétion : pour un exécutable, ils demandent une c
 1. Activer la double authentification sur le compte SignPath.
 2. Dans l'organisation : ajouter le *Trusted Build System* **GitHub.com** et le lier au projet ; installer l'application
    GitHub SignPath sur le dépôt `Araisite/AV1Encod`.
-3. Projet `AV1Encod` → **Artifact configuration** : l'exe est envoyé par `actions/upload-artifact`, donc dans un ZIP.
-   Base de configuration (à compléter avec les restrictions de métadonnées exigées par SignPath :
-   *product name* = `AV1 Encod`, *product version* identique pour tous les fichiers d'une version) :
+3. Projet `AV1Encod` → **Artifact configuration** : l'exe et le MSI sont envoyés par `actions/upload-artifact`, donc dans
+   un ZIP. Le MSI contient sa propre copie d'`AV1Encod.exe` (et les DLL de l'application) : SignPath signe d'abord les
+   fichiers *à l'intérieur* du MSI, puis le MSI lui-même. Base de configuration (à compléter avec les restrictions de
+   métadonnées exigées par SignPath : *product name* = `AV1 Encod`, *product version* identique pour tous les fichiers
+   d'une version ; à vérifier dans l'éditeur de configuration de signpath.io) :
 
    ```xml
    <?xml version="1.0" encoding="utf-8"?>
@@ -44,9 +46,20 @@ L'acceptation est à leur discrétion : pour un exécutable, ils demandent une c
        <pe-file path="AV1Encod.exe">
          <authenticode-sign/>
        </pe-file>
+       <msi-file path="AV1Encod.msi">
+         <pe-file path="AV1Encod.exe">
+           <authenticode-sign/>
+         </pe-file>
+         <pe-file path="AV1Encod.dll">
+           <authenticode-sign/>
+         </pe-file>
+         <authenticode-sign/>
+       </msi-file>
      </zip-file>
    </artifact-configuration>
    ```
+
+   Les autres fichiers du MSI (runtime .NET, WPF) sont déjà signés par Microsoft.
 
 4. **Signing policy** `release-signing` (certificat de SignPath Foundation), avec **Araisite** comme *approver*.
 5. Créer un utilisateur CI avec le rôle *submitter* et générer son **API token**.
@@ -74,4 +87,5 @@ GitHub Actions construit l'exe et l'envoie à SignPath. **Approuvez la demande s
 e-mail) ; la Release est ensuite créée avec l'exe signé et la mention d'attribution.
 
 À partir de la première version signée, l'application **refuse toute mise à jour qui ne serait pas signée par le même
-éditeur** (vérification Authenticode avant de remplacer l'exe).
+éditeur** (vérification Authenticode du nouvel exe ou du nouveau MSI avant de l'installer ; pour l'exe, le nom de produit
+doit aussi être `AV1 Encod`, car le certificat de SignPath Foundation est partagé par tous les projets qu'elle signe).

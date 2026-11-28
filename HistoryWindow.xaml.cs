@@ -1,5 +1,3 @@
-using System.ComponentModel;
-using System.Diagnostics;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -13,9 +11,6 @@ namespace AV1Encod;
 /// <summary>Une ligne du tableau d'historique (textes prêts à afficher + valeurs pour le tri).</summary>
 public sealed class HistoryRow(HistoryEntry e)
 {
-    static SolidColorBrush Frozen(byte r, byte g, byte b) { var x = new SolidColorBrush(Color.FromRgb(r, g, b)); x.Freeze(); return x; }
-    static readonly Brush Green = Frozen(22, 128, 61), Orange = Frozen(217, 119, 6), Red = Frozen(220, 38, 38), Gray = Frozen(107, 114, 128);
-
     public HistoryEntry Entry { get; } = e;
     public string OutputName => Path.GetFileName(Entry.OutputPath);
     public string DateText => Entry.Date.ToString("dd/MM/yyyy HH:mm");
@@ -43,7 +38,7 @@ public sealed class HistoryRow(HistoryEntry e)
 
     public Brush ResultBrush => Entry.Result switch
     {
-        "ok" => Green, "warning" => Orange, "suspect" or "failed" => Red, _ => Gray,
+        "ok" => Palette.Green, "warning" => Palette.Orange, "suspect" or "failed" => Palette.Red, _ => Palette.Gray,
     };
 }
 
@@ -110,7 +105,7 @@ public partial class HistoryWindow : Window
     {
         var one = Grid.SelectedItem is HistoryRow;
         OpenBtn.IsEnabled = one;
-        LogBtn.IsEnabled = Grid.SelectedItem is HistoryRow { Entry.LogPath: { } l } && File.Exists(l);
+        LogBtn.IsEnabled = Grid.SelectedItem is HistoryRow { Entry.LogPath: { } l } && AppSettings.IsLogFile(l);
         DeleteBtn.IsEnabled = Grid.SelectedItems.Count > 0;
     }
 
@@ -125,20 +120,13 @@ public partial class HistoryWindow : Window
 
     void Open_Click(object sender, RoutedEventArgs e)
     {
-        if (Grid.SelectedItem is not HistoryRow r) return;
-        try
-        {
-            if (File.Exists(r.Entry.OutputPath)) Process.Start("explorer.exe", $"/select,\"{r.Entry.OutputPath}\"");
-            else if (Path.GetDirectoryName(r.Entry.OutputPath) is { } d && Directory.Exists(d)) Process.Start("explorer.exe", $"\"{d}\"");
-            else MessageBox.Show(this, "Ce fichier n'existe plus.", Title);
-        }
-        catch { }
+        if (Grid.SelectedItem is HistoryRow r && !Shell.Reveal(r.Entry.OutputPath))
+            MessageBox.Show(this, "Ce fichier n'existe plus.", Title);
     }
 
     void Log_Click(object sender, RoutedEventArgs e)
     {
-        if (Grid.SelectedItem is HistoryRow { Entry.LogPath: { } l } && File.Exists(l))
-            Process.Start(new ProcessStartInfo(l) { UseShellExecute = true });
+        if (Grid.SelectedItem is HistoryRow { Entry.LogPath: { } l }) Shell.OpenLog(l);
     }
 
     void Export_Click(object sender, RoutedEventArgs e)

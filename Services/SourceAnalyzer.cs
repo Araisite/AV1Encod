@@ -58,7 +58,6 @@ public sealed record AnalysisResult(int Errors, int Warnings, SourceInfo? Source
 
 public static class SourceAnalyzer
 {
-    static readonly string[] VideoExtensions = [".mkv", ".mp4", ".m4v", ".mov", ".m2ts", ".mts", ".ts", ".avi", ".webm", ".wmv", ".mpg", ".mpeg", ".vob"];
     /// <summary>Codecs audio que HandBrake sait copier tels quels (« -E copy »).</summary>
     static readonly string[] CopyableAudio = ["aac", "ac3", "eac3", "truehd", "dts", "mp2", "mp3", "opus", "vorbis", "flac", "alac"];
     static readonly string[] SupportedSubs = ["subrip", "ass", "ssa", "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "mov_text", "text"];
@@ -90,7 +89,7 @@ public static class SourceAnalyzer
         rep.Info(fi.Name);
         rep.Info($"Taille : {Fmt.Size(fi.Length)}   ·   modifié le {fi.LastWriteTime:dd/MM/yyyy HH:mm}");
         if (fi.Length == 0) { rep.Error("Fichier vide (0 octet)"); return Finish(); }
-        if (!VideoExtensions.Contains(fi.Extension.ToLowerInvariant())) rep.Warn($"Extension inhabituelle pour une vidéo : {fi.Extension}");
+        if (!QueueScanner.VideoExtensions.Contains(fi.Extension.ToLowerInvariant())) rep.Warn($"Extension inhabituelle pour une vidéo : {fi.Extension}");
         await CheckAccessAsync(fi, rep);
         if (req.FfprobePath is not { } ffprobe) return Finish();
 

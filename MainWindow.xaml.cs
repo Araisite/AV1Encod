@@ -240,18 +240,21 @@ public partial class MainWindow : Window
             if (r is null || !Updater.IsNewer(r)) return;
             _availableUpdate = r;
             BannerText.Text = $"Une nouvelle version d'AV1 Encod est disponible : {r.Version}  (vous avez la {Updater.CurrentVersion}).";
-            BannerUpdateBtn.IsEnabled = r.AssetUrl is not null;
+            BannerUpdateBtn.IsEnabled = r.Download is not null;
             UpdateBanner.Visibility = Visibility.Visible;
         }
         catch { } // pas de réseau : on réessaiera au prochain lancement
     }
 
-    /// <summary>Télécharge la nouvelle version, puis ferme l'application (la nouvelle se lance toute seule).</summary>
+    /// <summary>
+    /// Télécharge la nouvelle version, puis ferme l'application : l'exe autonome relance la nouvelle version tout seul,
+    /// l'installateur MSI la lance à la fin (case « Lancer AV1 Encod »).
+    /// </summary>
     internal async Task ApplyUpdateAsync(ReleaseInfo r, IProgress<double> progress)
     {
         if (_busy) throw new InvalidOperationException("une analyse ou un encodage est en cours, réessayez à la fin.");
         SaveSettings();
-        await Updater.DownloadAndRestartAsync(r, progress);
+        await Updater.DownloadAndInstallAsync(r, progress);
         Application.Current.Shutdown();
     }
 
@@ -270,7 +273,7 @@ public partial class MainWindow : Window
         }
     }
 
-    void BannerNotes_Click(object sender, RoutedEventArgs e) => Updater.OpenUrl(_availableUpdate?.PageUrl ?? Updater.ReleasesUrl);
+    void BannerNotes_Click(object sender, RoutedEventArgs e) => Shell.OpenUrl(_availableUpdate?.PageUrl ?? Updater.ReleasesUrl);
     void BannerLater_Click(object sender, RoutedEventArgs e) => UpdateBanner.Visibility = Visibility.Collapsed;
 
     void History_Click(object sender, RoutedEventArgs e) => new HistoryWindow { Owner = this }.ShowDialog();
@@ -1244,29 +1247,15 @@ public partial class MainWindow : Window
     void OpenOut_Click(object sender, RoutedEventArgs e)
     {
         var dst = Selected?.DestPath ?? _queue.FirstOrDefault()?.DestPath;
-        if (string.IsNullOrEmpty(dst)) return;
-        try
-        {
-            if (File.Exists(dst)) Process.Start("explorer.exe", $"/select,\"{dst}\"");
-            else if (Path.GetDirectoryName(dst) is { } d && Directory.Exists(d)) Process.Start("explorer.exe", $"\"{d}\"");
-            else MessageBox.Show(this, "Le dossier de sortie n'existe pas encore.", AppTitle);
-        }
-        catch { }
+        if (!string.IsNullOrEmpty(dst) && !Shell.Reveal(dst))
+            MessageBox.Show(this, "Le dossier de sortie n'existe pas encore.", AppTitle);
     }
 
     void OpenLog_Click(object sender, RoutedEventArgs e)
     {
-        try
-        {
-            var log = Selected?.LogPath ?? _lastLogPath;
-            if (log is not null && File.Exists(log)) Process.Start(new ProcessStartInfo(log) { UseShellExecute = true });
-            else
-            {
-                Directory.CreateDirectory(AppSettings.LogDir);
-                Process.Start("explorer.exe", $"\"{AppSettings.LogDir}\"");
-            }
-        }
-        catch { }
+        var log = Selected?.LogPath ?? _lastLogPath;
+        if (AppSettings.IsLogFile(log)) Shell.OpenLog(log!);
+        else Shell.OpenFolder(AppSettings.LogDir);
     }
 
     // ====================================================================== glisser-déposer

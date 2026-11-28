@@ -11,7 +11,7 @@ public static class ToolInstaller
         new("Gyan.FFmpeg", "FFmpeg (ffprobe + ffmpeg)", ["ffprobe", "ffmpeg"], "https://www.gyan.dev/ffmpeg/builds/"),
     ];
 
-    public static string? FindWinget() => ToolLocator.Find("winget");
+    public static string? FindWinget() => ToolLocator.FindWinget();
 
     /// <summary>Paquets dont au moins un outil est introuvable.</summary>
     public static List<Package> Missing() =>
