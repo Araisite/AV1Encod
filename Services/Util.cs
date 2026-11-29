@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -81,14 +82,37 @@ public static class Json
         Fmt.Num(s.S("bit_rate") ?? s.Tag("BPS") ?? s.Tag("BPS-eng"));
 }
 
+/// <summary>Fonctions du système : Windows (kernel32, registre) ou macOS (caffeinate, system_profiler).</summary>
 public static class Native
 {
     [DllImport("kernel32.dll")]
     static extern uint SetThreadExecutionState(uint flags);
 
-    /// <summary>Empêche la mise en veille pendant l'encodage (ES_CONTINUOUS | ES_SYSTEM_REQUIRED).</summary>
-    public static void KeepAwake() => SetThreadExecutionState(0x80000001);
-    public static void AllowSleep() => SetThreadExecutionState(0x80000000);
+    /// <summary>macOS : « caffeinate » empêche la mise en veille tant qu'il tourne (il s'arrête seul si l'appli disparaît).</summary>
+    static Process? _caffeinate;
+
+    /// <summary>Empêche la mise en veille pendant l'encodage (Windows : ES_CONTINUOUS | ES_SYSTEM_REQUIRED).</summary>
+    public static void KeepAwake()
+    {
+        if (OperatingSystem.IsWindows()) { SetThreadExecutionState(0x80000001); return; }
+        if (!OperatingSystem.IsMacOS() || _caffeinate is { HasExited: false }) return;
+        try
+        {
+            var psi = new ProcessStartInfo("/usr/bin/caffeinate") { UseShellExecute = false, CreateNoWindow = true };
+            // -i : pas de veille système ; -w : s'arrête quand AV1 Encod se termine, même s'il plante
+            foreach (var a in new[] { "-i", "-w", Environment.ProcessId.ToString(CultureInfo.InvariantCulture) }) psi.ArgumentList.Add(a);
+            _caffeinate = Process.Start(psi);
+        }
+        catch { _caffeinate = null; }
+    }
+
+    public static void AllowSleep()
+    {
+        if (OperatingSystem.IsWindows()) { SetThreadExecutionState(0x80000000); return; }
+        try { if (_caffeinate is { HasExited: false }) _caffeinate.Kill(); } catch { }
+        _caffeinate?.Dispose();
+        _caffeinate = null;
+    }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -102,15 +126,18 @@ public static class Native
             string? d = path;
             while (!string.IsNullOrEmpty(d) && !Directory.Exists(d)) d = Path.GetDirectoryName(d);
             if (string.IsNullOrEmpty(d)) return -1;
+            if (!OperatingSystem.IsWindows()) return new DriveInfo(d).AvailableFreeSpace; // volume qui contient ce dossier
             return GetDiskFreeSpaceEx(d, out var a, out _, out _) ? (long)a : -1;
         }
         catch { return -1; }
     }
 
-    /// <summary>Noms des cartes graphiques installées (registre, sans WMI).</summary>
+    /// <summary>Noms des cartes graphiques installées (Windows : registre, sans WMI ; macOS : system_profiler).</summary>
     public static IReadOnlyList<string> GpuNames()
     {
+        if (OperatingSystem.IsMacOS()) return MacGpuNames();
         var names = new List<string>();
+        if (!OperatingSystem.IsWindows()) return names;
         try
         {
             using var cls = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
@@ -125,6 +152,28 @@ public static class Native
                         names.Add(desc);
                 }
                 catch { }
+            }
+        }
+        catch { }
+        return names;
+    }
+
+    /// <summary>« Chipset Model: Apple M2 Pro » dans la sortie de system_profiler.</summary>
+    static List<string> MacGpuNames()
+    {
+        var names = new List<string>();
+        try
+        {
+            var psi = new ProcessStartInfo("/usr/sbin/system_profiler") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+            psi.ArgumentList.Add("SPDisplaysDataType");
+            using var p = Process.Start(psi);
+            if (p is null) return names;
+            var output = p.StandardOutput.ReadToEndAsync();
+            if (!p.WaitForExit(10_000)) { try { p.Kill(); } catch { } return names; }
+            foreach (Match m in Regex.Matches(output.Result, @"Chipset Model:\s*(.+)"))
+            {
+                var n = m.Groups[1].Value.Trim();
+                if (n.Length > 0 && !names.Contains(n)) names.Add(n);
             }
         }
         catch { }

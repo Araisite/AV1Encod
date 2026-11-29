@@ -1,0 +1,142 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="using:AV1Encod"
+        x:Class="AV1Encod.TrackPickerWindow"
+        Title="{l:T 'Choose tracks'}" Width="1040" Height="680" MinWidth="760" MinHeight="460"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Window.Styles>
+        <!-- Une piste = une carte cliquable en entier -->
+        <Style Selector="CheckBox.track">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Name="Bd" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="8" Padding="12,9">
+                        <DockPanel>
+                            <Border Name="Box" DockPanel.Dock="Left" Width="20" Height="20" CornerRadius="5" BorderBrush="#9CA3AF"
+                                    BorderThickness="1.5" Background="White" Margin="0,0,12,0" VerticalAlignment="Center">
+                                <TextBlock Name="Tick" Text="✓" Foreground="White" FontWeight="Bold" FontSize="13"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False"/>
+                            </Border>
+                            <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center"
+                                              HorizontalContentAlignment="Stretch"/>
+                        </DockPanel>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="CheckBox.track:checked /template/ Border#Bd">
+            <Setter Property="Background" Value="#EFF6FF"/>
+            <Setter Property="BorderBrush" Value="#93C5FD"/>
+        </Style>
+        <Style Selector="CheckBox.track:checked /template/ Border#Box">
+            <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+        </Style>
+        <Style Selector="CheckBox.track:checked /template/ TextBlock#Tick">
+            <Setter Property="IsVisible" Value="True"/>
+        </Style>
+        <Style Selector="CheckBox.track:pointerover /template/ Border#Bd">
+            <Setter Property="BorderBrush" Value="#60A5FA"/>
+        </Style>
+        <Style Selector="CheckBox.track:disabled /template/ Border#Bd">
+            <Setter Property="Opacity" Value="0.55"/>
+        </Style>
+
+        <!-- Petits boutons « pilule » (langues, tout / rien) -->
+        <Style Selector="Button.pill">
+            <Setter Property="Margin" Value="0,0,6,6"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="10,3"/>
+        </Style>
+        <Style Selector="Border.chip">
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Padding" Value="6,1"/>
+            <Setter Property="Margin" Value="6,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </Window.Styles>
+
+    <Window.Resources>
+        <DataTemplate x:Key="TrackRowTemplate" DataType="l:TrackRow">
+            <CheckBox Classes="track" IsChecked="{Binding IsChecked}" IsEnabled="{Binding IsEnabled}" ToolTip.Tip="{Binding Tooltip}">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Border CornerRadius="5" Background="#E0E7FF" MinWidth="38" Padding="6,3" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding LangBadge}" FontWeight="Bold" FontSize="12" Foreground="#3730A3" HorizontalAlignment="Center"/>
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="12,0,8,0">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Details}" FontSize="12" Classes="muted" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal">
+                        <Border Classes="chip" Background="#DCFCE7" IsVisible="{Binding IsDefault}">
+                            <TextBlock Text="{l:T 'default'}" FontSize="11" Foreground="#166534"/>
+                        </Border>
+                        <Border Classes="chip" Background="#FEF3C7" IsVisible="{Binding IsForced}">
+                            <TextBlock Text="{l:T 'forced'}" FontSize="11" Foreground="#92400E"/>
+                        </Border>
+                        <Border Classes="chip" Background="#FEE2E2" IsVisible="{Binding HasWarning}">
+                            <TextBlock Text="{Binding WarningText}" FontSize="11" Foreground="#991B1B"/>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </CheckBox>
+        </DataTemplate>
+
+        <!-- Une colonne (audio ou sous-titres) -->
+        <DataTemplate x:Key="GroupTemplate" DataType="l:TrackGroup">
+            <Border Classes="card" Margin="0" Padding="16,14">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                        <Border DockPanel.Dock="Right" CornerRadius="10" Background="#EEF2FF" Padding="10,2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Summary}" FontSize="12" FontWeight="SemiBold" Foreground="#3730A3"/>
+                        </Border>
+                        <TextBlock Text="{Binding Header}" FontSize="16" FontWeight="SemiBold"/>
+                    </DockPanel>
+                    <ToggleSwitch DockPanel.Dock="Top" IsChecked="{Binding KeepAll}" Margin="0,0,0,8"
+                                  OnContent="{Binding KeepAllLabel}" OffContent="{Binding KeepAllLabel}"/>
+                    <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding QuickPicks}" IsEnabled="{Binding CanPick}" Margin="0,0,0,4">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="l:QuickPick">
+                                <Button Classes="pill" Content="{Binding Label}" ToolTip.Tip="{Binding Tooltip}" Command="{Binding Command}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <ContentControl DockPanel.Dock="Bottom" Content="{Binding Footer}"/>
+                    <TextBlock DockPanel.Dock="Top" Text="{Binding EmptyText}" Classes="muted" Margin="0,8,0,0" IsVisible="{Binding IsEmpty}"/>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,4,0,0">
+                        <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource TrackRowTemplate}"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid Margin="20,16,20,16" RowDefinitions="Auto,*,Auto">
+        <StackPanel Margin="2,0,2,14">
+            <TextBlock Text="{l:T 'Tracks to keep'}" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock x:Name="FileText" Classes="muted" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+        </StackPanel>
+
+        <Grid Grid.Row="1" ColumnDefinitions="*,14,*">
+            <ContentControl x:Name="AudioGroup" ContentTemplate="{StaticResource GroupTemplate}"/>
+            <ContentControl x:Name="SubsGroup" Grid.Column="2" ContentTemplate="{StaticResource GroupTemplate}"/>
+        </Grid>
+
+        <DockPanel Grid.Row="2" Margin="0,14,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+                <Button Content="{l:T 'Cancel'}" IsCancel="True" MinWidth="96" HorizontalContentAlignment="Center" Click="Cancel_Click"/>
+                <Button x:Name="OkBtn" Content="{l:T 'OK'}" IsDefault="True" Classes="primary" MinWidth="110" HorizontalContentAlignment="Center" Click="Ok_Click"/>
+            </StackPanel>
+            <CheckBox x:Name="ApplyAllChk" VerticalAlignment="Center" Margin="0,0,16,0">
+                <TextBlock x:Name="ApplyAllText" TextWrapping="Wrap"/>
+            </CheckBox>
+        </DockPanel>
+    </Grid>
+</Window>

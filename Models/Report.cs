@@ -1,5 +1,12 @@
+#if AVALONIA
+using Avalonia;
+using Avalonia.Media;
+using Brush = Avalonia.Media.IBrush;
+using FontWeights = Avalonia.Media.FontWeight;
+#else
 using System.Windows;
 using System.Windows.Media;
+#endif
 
 namespace AV1Encod;
 

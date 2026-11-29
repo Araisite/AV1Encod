@@ -9,7 +9,7 @@ public static class Authenticode
     /// <summary>Sujet du certificat si le fichier porte une signature valide et approuvée par Windows, sinon null.</summary>
     public static string? TrustedSigner(string path)
     {
-        if (!IsTrusted(path)) return null;
+        if (!OperatingSystem.IsWindows() || !IsTrusted(path)) return null;
         try
         {
 #pragma warning disable SYSLIB0057 // seule API .NET qui lit le certificat d'une signature Authenticode

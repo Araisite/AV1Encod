@@ -202,7 +202,7 @@ Chaque exe signé est construit par [GitHub Actions](https://github.com/Araisite
 
 ## Pour les développeurs
 
-Prérequis : [.NET 10 SDK](https://dotnet.microsoft.com/download), Windows.
+Prérequis : [.NET 10 SDK](https://dotnet.microsoft.com/download), Windows (la version macOS est décrite plus bas).
 
 ```powershell
 dotnet run                    # lancer en développement
@@ -214,18 +214,45 @@ Organisation du code :
 
 | Fichier | Rôle |
 |---|---|
-| `MainWindow.xaml(.cs)` | fenêtre principale : file d'attente, réglages, encodage |
+| `Core/MainController.cs` | déroulé commun Windows / macOS : file d'attente, analyse, estimation, encodage, vérification |
+| `MainWindow.xaml(.cs)` | fenêtre principale Windows (affichage ; le déroulé est dans `Core/`) |
 | `TrackPickerWindow.xaml(.cs)` | fenêtre de choix des pistes |
 | `SettingsWindow.xaml(.cs)` | paramètres : mises à jour, outils, à propos |
 | `Services/SourceAnalyzer.cs` | analyse de la source (ffprobe / ffmpeg) |
 | `Services/HandBrake.cs` | détection des encodeurs et presets de HandBrakeCLI |
 | `Services/EncodeOptions.cs` | construction de la ligne de commande HandBrakeCLI |
 | `Services/OutputVerifier.cs` | vérification du fichier produit |
-| `Services/Updater.cs` | mises à jour via les Releases GitHub (exe portable ou MSI) |
-| `Services/ToolInstaller.cs` | installation de HandBrakeCLI / FFmpeg avec winget |
+| `Services/Updater.cs` | mises à jour via les Releases GitHub (exe portable ou MSI ; image disque sur Mac : `Updater.Mac.cs`) |
+| `Services/ToolInstaller.cs` | installation de HandBrakeCLI / FFmpeg avec winget (Windows) ou Homebrew (macOS) |
+| `mac/` | version macOS (Avalonia) : fenêtres `*.axaml`, `build.sh` (paquet .app + .dmg) |
 | `installer/` | installateur MSI ([WiX](https://wixtoolset.org)) ; son `UpgradeCode` ne doit jamais changer |
 
-**Publier une nouvelle version** : poussez un tag, GitHub Actions construit l'exe et crée la Release ; les applications installées la proposent ensuite d'elles-mêmes.
+### Version macOS (aperçu)
+
+Le dossier `mac/` contient une version macOS construite avec [Avalonia](https://avaloniaui.net) : même moteur
+(`Core/`, `Services/`, `Models/` et traductions `Resources/*.json` partagés), seule l'interface change. Elle utilise SVT-AV1 et,
+sur Mac, les encodeurs VideoToolbox d'Apple (H.265 / H.264 matériels) ; HandBrakeCLI et FFmpeg s'installent avec
+[Homebrew](https://brew.sh) (`brew install handbrake ffmpeg`, proposé au premier lancement).
+
+Prérequis : macOS 14 ou plus récent, .NET 10 SDK (`brew install dotnet@10`).
+
+```bash
+dotnet run --project mac                  # lancer en développement
+./mac/build.sh 1.6.0                      # dist/mac/AV1Encod-mac-arm64.dmg (Apple Silicon) et -x64.dmg (Intel)
+```
+
+Sur un Mac Apple Silicon, installez toujours `AV1Encod-mac-arm64.dmg` : la version Intel y tourne via Rosetta, que
+macOS annonce comme bientôt retiré (d'où l'avertissement « ne sera plus compatible avec les futures versions »).
+Lancée ainsi par erreur, elle le signale et sa mise à jour automatique installe la version Apple Silicon.
+
+Sans certificat Apple Developer ID, l'appli est signée « ad hoc » : au premier lancement, macOS la bloque ; ouvrez
+*Réglages Système → Confidentialité et sécurité* puis **Ouvrir quand même**. Avec un certificat, `build.sh` signe et
+notarise (variables `MAC_SIGN_IDENTITY` et `MAC_NOTARY_PROFILE`, voir l'en-tête du script ; secrets équivalents
+pour la CI dans `.github/workflows/release.yml`). Mises à jour : l'appli télécharge l'image disque de la nouvelle
+version, vérifie sa signature, remplace le paquet `.app` et se relance (si elle est dans un dossier modifiable, comme
+Applications ; sinon elle ouvre la page de téléchargement).
+
+**Publier une nouvelle version** : poussez un tag, GitHub Actions construit l'exe, le MSI et les images disque macOS, et crée la Release ; les applications installées la proposent ensuite d'elles-mêmes.
 
 ```powershell
 git tag v1.1.0

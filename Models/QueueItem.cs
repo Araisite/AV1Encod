@@ -1,7 +1,11 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+#if AVALONIA
+using Brush = Avalonia.Media.IBrush;
+#else
 using System.Windows.Media;
+#endif
 using AV1Encod.Services;
 
 namespace AV1Encod;

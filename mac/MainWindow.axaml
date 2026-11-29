@@ -1,0 +1,237 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="using:AV1Encod"
+        x:Class="AV1Encod.MainWindow"
+        Title="AV1 Encod" Width="1180" Height="960" MinWidth="960" MinHeight="700"
+        WindowStartupLocation="CenterScreen" DragDrop.AllowDrop="True">
+
+    <Grid Margin="16,12,16,16" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*">
+
+        <!-- En-tête + bandeau de mise à jour -->
+        <StackPanel Grid.Row="0">
+            <DockPanel Margin="2,0,2,10">
+                <Image DockPanel.Dock="Left" Source="avares://AV1Encod/Assets/app.png" Width="30" Height="30" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                <TextBlock DockPanel.Dock="Left" Text="AV1 Encod" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Button DockPanel.Dock="Right" Content="{l:T '⚙  Settings'}" Padding="12,5" Margin="8,0,0,0" Click="Settings_Click"
+                        ToolTip.Tip="{l:T 'File naming, updates, external tools, about'}"/>
+                <Button DockPanel.Dock="Right" Content="{l:T 'History'}" Padding="12,5" Margin="18,0,0,0" Click="History_Click"
+                        ToolTip.Tip="{l:T 'All finished encodes, with statistics (space saved, time, speed…)'}"/>
+                <TextBlock x:Name="ToolsText" Text="{l:T 'Detecting tools…'}" Classes="muted" VerticalAlignment="Center"
+                           TextAlignment="Right" TextTrimming="CharacterEllipsis" Margin="24,0,0,0"/>
+            </DockPanel>
+            <Border x:Name="UpdateBanner" IsVisible="False" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1"
+                    CornerRadius="8" Padding="14,8" Margin="0,0,0,10">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                        <Button x:Name="BannerUpdateBtn" Content="{l:T 'Download'}" Classes="primary" Padding="12,4" Click="BannerUpdate_Click"/>
+                        <Button Content="{l:T 'Later'}" Padding="12,4" Click="BannerLater_Click"/>
+                    </StackPanel>
+                    <TextBlock x:Name="BannerText" VerticalAlignment="Center" Foreground="#1E3A8A" TextWrapping="Wrap"/>
+                </DockPanel>
+            </Border>
+        </StackPanel>
+
+        <!-- File d'attente -->
+        <Border Grid.Row="1" Classes="card">
+            <Grid RowDefinitions="Auto,Auto,Auto">
+                <DockPanel Margin="0,0,0,8">
+                    <StackPanel x:Name="QueueToolbar" DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                        <Button Content="{l:T '+  Files…'}" Padding="12,5" Click="AddFiles_Click"/>
+                        <Button Content="{l:T '+  Folder (series)…'}" Padding="12,5" Click="AddFolder_Click"/>
+                        <Button Content="{l:T 'Remove'}" Padding="12,5" Click="Remove_Click"/>
+                        <Button Content="{l:T 'Clear'}" Padding="12,5" Click="Clear_Click"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{l:T 'Queue'}" FontSize="14" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="QueueCountText" Classes="muted" VerticalAlignment="Bottom"/>
+                    </StackPanel>
+                </DockPanel>
+
+                <Grid Grid.Row="1">
+                    <DataGrid x:Name="QueueList" Height="200" SelectionMode="Extended" IsReadOnly="True" CanUserReorderColumns="False"
+                              CanUserSortColumns="False" HeadersVisibility="Column"
+                              SelectionChanged="QueueList_SelectionChanged" KeyDown="QueueList_KeyDown" DoubleTapped="QueueList_DoubleTapped">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="{l:T 'File'}" Width="290">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding FileName}" ToolTip.Tip="{Binding SourcePath}" TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center" Margin="8,0"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="{l:T 'Duration'}" Width="86" Binding="{Binding DurationText}"/>
+                            <DataGridTextColumn Header="{l:T 'Size'}" Width="90" Binding="{Binding SizeText}"/>
+                            <DataGridTemplateColumn Header="{l:T 'Info'}" Width="240">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Summary}" Classes="muted" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="{l:T 'Status'}" Width="150">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding StatusText}" Foreground="{Binding StatusBrush}" FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="{l:T 'Progress'}" Width="124">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ProgressBar Value="{Binding Progress}" Maximum="100" Width="88" Height="6" MinWidth="0" VerticalAlignment="Center"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="{l:T 'Result'}" Width="*" MinWidth="110" Binding="{Binding Result}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <TextBlock x:Name="QueueEmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
+                               TextAlignment="Center" Classes="muted" FontSize="14" Margin="0,24,0,0"
+                               Text="{l:T 'Drop a movie, several files or a series folder here&#x0a;(“Season” subfolders are scanned, samples are skipped)'}"/>
+                </Grid>
+
+                <Grid Grid.Row="2" x:Name="DestRow" Margin="0,8,0,0" ColumnDefinitions="Auto,*,Auto">
+                    <TextBlock Text="{l:T 'Destination'}" Classes="rowLabel"
+                               ToolTip.Tip="{l:T 'Destination of the selected file. By default: next to the source, short name + AV1.'}"/>
+                    <TextBox Grid.Column="1" x:Name="DstBox" Margin="0,0,8,0" TextChanged="DstBox_TextChanged"/>
+                    <Button Grid.Column="2" Content="{l:T 'Browse…'}" Click="BrowseDst_Click"/>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- Paramètres -->
+        <Border Grid.Row="2" x:Name="ParamsCard" Classes="card">
+            <StackPanel>
+                <TextBlock Classes="cardTitle" Text="{l:T 'Encoding (applies to the whole queue)'}"/>
+                <WrapPanel>
+                    <StackPanel Classes="field">
+                        <TextBlock Text="{l:T 'Encoder (detected on this Mac)'}" Classes="fieldLabel"/>
+                        <ComboBox x:Name="EncoderBox" Width="450" MaxDropDownHeight="600" SelectionChanged="EncoderBox_SelectionChanged">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding Title}"/>
+                                        <TextBlock Text="{Binding Name, StringFormat='   {0}'}" Foreground="#9CA3AF" FontFamily="{StaticResource MonoFont}"
+                                                   FontSize="11" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Classes="field">
+                        <TextBlock Text="Preset" Classes="fieldLabel"/>
+                        <ComboBox x:Name="PresetBox" Width="110" SelectionChanged="Option_Changed"/>
+                    </StackPanel>
+                    <StackPanel Classes="field">
+                        <TextBlock x:Name="QLabel" Text="{l:T 'Quality'}" Classes="fieldLabel"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Slider x:Name="QSlider" Width="200" Minimum="0" Maximum="63" Value="28" IsSnapToTickEnabled="True" TickFrequency="1"
+                                    SmallChange="1" LargeChange="4" VerticalAlignment="Center" ValueChanged="QSlider_ValueChanged"/>
+                            <TextBox x:Name="QBox" Width="52" Margin="8,0,0,0" TextAlignment="Center" VerticalAlignment="Center"
+                                     Text="{Binding #QSlider.Value, Mode=TwoWay, StringFormat={}{0:F0}}"/>
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel Classes="field">
+                        <TextBlock Text="{l:T 'Cropping'}" Classes="fieldLabel"/>
+                        <ComboBox x:Name="CropBox" Width="180" SelectionChanged="Option_Changed">
+                            <ComboBoxItem Content="{l:T 'None (0:0:0:0)'}"/>
+                            <ComboBoxItem Content="Auto (HandBrake)"/>
+                            <ComboBoxItem Content="{l:T 'Auto conservative'}"/>
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Classes="field">
+                        <TextBlock Text="{l:T 'Resolution'}" Classes="fieldLabel"/>
+                        <ComboBox x:Name="ResolutionBox" Width="170" SelectionChanged="Resolution_Changed"
+                                  ToolTip.Tip="{l:T 'Only shrinks larger videos, keeping the aspect ratio, HDR and Dolby Vision. Ideal for “fake 4K” (upscaled old movies): files up to 10× smaller with no visible loss.'}">
+                            <ComboBoxItem Content="{l:T 'Keep source'}"/>
+                            <ComboBoxItem Content="1080p max"/>
+                            <ComboBoxItem Content="720p max"/>
+                        </ComboBox>
+                    </StackPanel>
+                </WrapPanel>
+                <TextBlock x:Name="EncInfo" Classes="muted" TextWrapping="Wrap" Margin="1,0,0,12" FontSize="12"/>
+
+                <!-- Pistes : résumé + bouton vers la fenêtre de choix -->
+                <Border Background="#F9FAFB" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="6" Padding="14,9" Margin="0,0,0,12">
+                    <DockPanel>
+                        <Button x:Name="ChooseTracksBtn" DockPanel.Dock="Right" Content="{l:T 'Choose tracks…'}" Padding="14,6" Click="ChooseTracks_Click"
+                                ToolTip.Tip="{l:T 'Choose the audio and subtitle tracks to keep (double-clicking a file in the queue does the same)'}"/>
+                        <TextBlock DockPanel.Dock="Left" Text="{l:T 'Tracks'}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,18,0"/>
+                        <WrapPanel VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Margin="0,2,28,2" Spacing="8">
+                                <TextBlock Text="Audio" Classes="muted"/>
+                                <TextBlock x:Name="AudioSummaryText" FontWeight="SemiBold"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,2,0,2" Spacing="8">
+                                <TextBlock Text="{l:T 'Subtitles'}" Classes="muted"/>
+                                <TextBlock x:Name="SubsSummaryText" FontWeight="SemiBold"/>
+                            </StackPanel>
+                        </WrapPanel>
+                    </DockPanel>
+                </Border>
+
+                <WrapPanel>
+                    <CheckBox x:Name="ChaptersChk" Content="{l:T 'Chapters'}" Classes="chk" IsCheckedChanged="Option_Changed"/>
+                    <CheckBox x:Name="DeepChk" Content="{l:T 'Thorough check (decoding)'}" Classes="chk"/>
+                    <CheckBox x:Name="LowPrioChk" Content="{l:T 'Low priority'}" Classes="chk"/>
+                    <CheckBox x:Name="OverwriteChk" Content="{l:T 'Overwrite already encoded files'}" Classes="chk"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,20,2"
+                                ToolTip.Tip="{l:T 'Before each encode, three 10 s samples are encoded with the same settings (≈ 30 s to 1 min in 4K) to predict the final size. If the expected gain is too small, the file is skipped instead of spending an hour producing a file as big as, or bigger than, the source.'}">
+                        <CheckBox x:Name="EstimateChk" Content="{l:T 'Estimate the gain before encoding; skip if less than'}" IsCheckedChanged="Estimate_Changed"/>
+                        <TextBox x:Name="MinGainBox" Width="44" Margin="6,0,4,0" TextAlignment="Center" VerticalAlignment="Center"/>
+                        <TextBlock Text="%" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </WrapPanel>
+                <DockPanel Margin="0,6,0,0">
+                    <TextBlock DockPanel.Dock="Left" Text="{l:T 'Extra arguments'}" Classes="rowLabel"/>
+                    <TextBox x:Name="ExtraBox" Classes="mono" TextChanged="Option_Changed"/>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Commande -->
+        <Border Grid.Row="3" Classes="card">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Classes="cardTitle" Text="{l:T 'HandBrakeCLI command (selected file)'}"/>
+                <Button DockPanel.Dock="Right" Content="{l:T 'Copy'}" VerticalAlignment="Top" Margin="8,0,0,0" Click="CopyCmd_Click"/>
+                <TextBox x:Name="CmdBox" IsReadOnly="True" TextWrapping="Wrap" Classes="mono"
+                         MinHeight="40" MaxHeight="64" Background="#F9FAFB" VerticalContentAlignment="Top"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Actions + progression -->
+        <Grid Grid.Row="4" Margin="0,2,0,10" RowDefinitions="Auto,Auto,Auto">
+            <WrapPanel>
+                <Button x:Name="AnalyzeBtn" Content="{l:T 'Analyze queue'}" Margin="0,0,8,0" Click="Analyze_Click"/>
+                <Button x:Name="EncodeBtn" Content="{l:T '▶  Start encoding'}" Classes="primary" Margin="0,0,8,0" Click="Encode_Click"/>
+                <Button x:Name="CancelBtn" Content="{l:T '■  Cancel'}" Classes="danger" Margin="0,0,24,0" IsEnabled="False" Click="Cancel_Click"/>
+                <Button Content="{l:T 'Output folder'}" Margin="0,0,8,0" Click="OpenOut_Click"/>
+                <Button Content="{l:T 'Log'}" Click="OpenLog_Click"/>
+            </WrapPanel>
+            <ProgressBar Grid.Row="1" x:Name="Progress" Height="8" Maximum="100" Margin="0,12,0,6"/>
+            <TextBlock Grid.Row="2" x:Name="StatusText" Text="{l:T 'Ready.'}" TextTrimming="CharacterEllipsis"/>
+        </Grid>
+
+        <!-- Rapport / journal -->
+        <Border Grid.Row="5" Background="White" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="8" MinHeight="180">
+            <TabControl x:Name="Tabs" Padding="0" Margin="8,0,8,0">
+                <TabItem x:Name="ReportTab" Header="{l:T 'Report'}" FontSize="14">
+                    <Grid>
+                        <ScrollViewer x:Name="ReportScroll" VerticalScrollBarVisibility="Auto" Padding="8,0,16,12">
+                            <ItemsControl x:Name="ReportList" FontSize="13"/>
+                        </ScrollViewer>
+                        <Button Content="{l:T 'Copy report'}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,16,0"
+                                Padding="10,4" FontSize="12" Click="CopyReport_Click"/>
+                    </Grid>
+                </TabItem>
+                <TabItem Header="{l:T 'HandBrake log'}" FontSize="14">
+                    <TextBox x:Name="LogBox" IsReadOnly="True" Classes="mono" BorderThickness="0" Padding="8" AcceptsReturn="True"
+                             TextWrapping="NoWrap" VerticalContentAlignment="Top" Background="White"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
+                </TabItem>
+            </TabControl>
+        </Border>
+    </Grid>
+</Window>

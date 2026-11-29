@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Text.Json;
+using Microsoft.Win32;
+#if !AVALONIA
 using System.Windows;
 using System.Windows.Markup;
-using Microsoft.Win32;
+#endif
 
 namespace AV1Encod;
 
@@ -45,8 +47,10 @@ public static class Loc
             : CultureInfo.GetCultureInfo(code switch { "fr" => "fr-FR", "es" => "es-ES", _ => "en-US" });
         CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = culture;
         CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentUICulture = culture;
+#if !AVALONIA
         FrameworkElement.LanguageProperty.OverrideMetadata(typeof(FrameworkElement),
             new FrameworkPropertyMetadata(XmlLanguage.GetLanguage(culture.IetfLanguageTag)));
+#endif
     }
 
     static string? Supported(string? code) =>
@@ -55,6 +59,7 @@ public static class Loc
     /// <summary>Langue choisie dans l'installateur MSI (installer\Package.wxs).</summary>
     static string? InstallerLanguage()
     {
+        if (!OperatingSystem.IsWindows()) return null;
         try
         {
             using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Araisite\AV1 Encod");
@@ -75,6 +80,7 @@ public static class Loc
     }
 }
 
+#if !AVALONIA
 /// <summary>Texte traduit en XAML : <c>Content="{l:T 'Settings'}"</c> (avec xmlns:l="clr-namespace:AV1Encod").</summary>
 [MarkupExtensionReturnType(typeof(string))]
 public sealed class TExtension(string text) : MarkupExtension
@@ -83,3 +89,4 @@ public sealed class TExtension(string text) : MarkupExtension
 
     public override object ProvideValue(IServiceProvider serviceProvider) => Loc.T(Text);
 }
+#endif

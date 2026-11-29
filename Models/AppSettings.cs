@@ -4,7 +4,9 @@ namespace AV1Encod;
 
 public sealed class AppSettings
 {
-    public static readonly string AppDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AV1Encod");
+    /// <summary>Windows : %APPDATA%\AV1Encod ; macOS : ~/Library/Application Support/AV1Encod.</summary>
+    public static readonly string AppDir = Path.Combine(Environment.GetFolderPath(
+        OperatingSystem.IsWindows() ? Environment.SpecialFolder.ApplicationData : Environment.SpecialFolder.LocalApplicationData), "AV1Encod");
     public static readonly string LogDir = Path.Combine(AppDir, "logs");
     static readonly string FilePath = Path.Combine(AppDir, "settings.json");
 

@@ -16,6 +16,8 @@ public sealed class EncoderInfo
     public int DefaultQuality { get; private set; } = 22;
     public int MaxQuality { get; private set; } = 51;
     public string QualityName { get; private set; } = T("Quality");
+    /// <summary>VideoToolbox (Mac) : -q de 0 à 100, plus haut = meilleur (l'inverse des CRF / RF / CQ).</summary>
+    public bool HigherQualityIsBetter { get; private set; }
     public string[] PreferredPresets { get; private set; } = ["medium"];
     /// <summary>true = Dolby Vision / HDR10+ conservés par HandBrake ≥ 1.9, null = non garanti, false = perdus.</summary>
     public bool? KeepsDynamicHdr { get; private set; } = false;
@@ -36,6 +38,7 @@ public sealed class EncoderInfo
         else if (l.Contains("qsv")) { e.Impl = "QuickSync (GPU Intel)"; e.IsHardware = true; e.PreferredPresets = ["quality", "balanced", "medium"]; }
         else if (l.Contains("vce") || l.Contains("amf")) { e.Impl = "AMF/VCE (GPU AMD)"; e.IsHardware = true; e.PreferredPresets = ["quality", "balanced", "medium"]; }
         else if (l.StartsWith("mf_")) { e.Impl = "Media Foundation"; e.IsHardware = true; }
+        else if (l.StartsWith("vt_")) { e.Impl = "VideoToolbox (Apple)"; e.IsHardware = true; e.PreferredPresets = ["quality"]; }
         else if (l.Contains("svt")) { e.Impl = "SVT-AV1 (CPU)"; e.PreferredPresets = ["6"]; }
         else if (l.Contains("x265")) { e.Impl = "x265 (CPU)"; e.PreferredPresets = ["slow", "medium"]; }
         else if (l.Contains("x264")) { e.Impl = "x264 (CPU)"; e.PreferredPresets = ["slow", "medium"]; }
@@ -75,6 +78,12 @@ public sealed class EncoderInfo
                 _ => (n, "REENC"),
             };
             if (e.Tag == "VP8") { e.DefaultQuality = 31; e.MaxQuality = 63; }
+        }
+
+        if (l.StartsWith("vt_") && e.IsMain)
+        {
+            // qualité constante de VideoToolbox : 0–100, plus haut = meilleur ; ~60 ≈ RF 22 de x265 pour la taille
+            e.DefaultQuality = 60; e.MaxQuality = 100; e.QualityName = "CQ"; e.HigherQualityIsBetter = true;
         }
 
         // Vérifié avec HandBrake 1.11 : SVT-AV1 / x265 10-12 bit gardent le DV, NVENC ne garde que l'HDR10 de base

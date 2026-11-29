@@ -10,17 +10,26 @@ namespace AV1Encod.Services;
 /// <param name="Sha256">empreinte publiée par GitHub (champ « digest » des fichiers de release), en hexadécimal ; null si absente</param>
 public sealed record ReleaseAsset(string Url, long Size, string? Sha256);
 
-public sealed record ReleaseInfo(Version Version, string Tag, string Name, string Notes, ReleaseAsset? Exe, ReleaseAsset? Msi, string PageUrl)
+/// <param name="MacDmg">image disque macOS pour l'architecture de ce Mac (AV1Encod-mac-arm64.dmg / -x64.dmg)</param>
+public sealed record ReleaseInfo(Version Version, string Tag, string Name, string Notes, ReleaseAsset? Exe, ReleaseAsset? Msi, string PageUrl,
+    ReleaseAsset? MacDmg = null)
 {
-    /// <summary>Fichier à télécharger pour cette installation : le MSI si l'appli a été installée par le MSI, sinon l'exe.</summary>
-    public ReleaseAsset? Download => Updater.UpdatesWithMsi(this) ? Msi : Exe;
+    /// <summary>
+    /// Fichier à télécharger pour cette installation : le MSI si l'appli a été installée par le MSI, sinon l'exe ;
+    /// sur Mac, l'image disque (null si l'appli ne peut pas se remplacer elle-même : la page de la version est ouverte).
+    /// </summary>
+    public ReleaseAsset? Download =>
+        OperatingSystem.IsMacOS() ? (Updater.MacCanSelfUpdate ? MacDmg : null)
+        : !OperatingSystem.IsWindows() ? null
+        : Updater.UpdatesWithMsi(this) ? Msi : Exe;
 }
 
 /// <summary>
 /// Mises à jour via les « Releases » GitHub du projet. Exe autonome : on télécharge le nouvel exe et on remplace l'actuel.
 /// Installation par le MSI (Program Files) : on télécharge le nouveau MSI et on le lance (il remplace l'ancienne version).
+/// macOS : on télécharge l'image disque, on vérifie l'appli qu'elle contient, et on remplace le paquet .app (voir Updater.Mac.cs).
 /// </summary>
-public static class Updater
+public static partial class Updater
 {
     public const string Repo = "Araisite/AV1Encod";
     public const string RepoUrl = "https://github.com/" + Repo;
@@ -51,6 +60,7 @@ public static class Updater
 
     static bool DetectMsiInstall()
     {
+        if (!OperatingSystem.IsWindows()) return false;
         try
         {
             using var key = Registry.LocalMachine.OpenSubKey(MsiRegistryKey);
@@ -102,7 +112,7 @@ public static class Updater
         }
 
         return new ReleaseInfo(Normalize(version), tag, r.S("name") ?? tag, r.S("body") ?? "",
-            Asset(ExeAssetName), Asset(MsiAssetName), r.S("html_url") ?? ReleasesUrl);
+            Asset(ExeAssetName), Asset(MsiAssetName), r.S("html_url") ?? ReleasesUrl, Asset(MacDmgAssetName));
     }
 
     public static bool IsNewer(ReleaseInfo r) => r.Version > CurrentVersion;
@@ -112,6 +122,8 @@ public static class Updater
     /// l'exe autonome relance lui-même la nouvelle version, l'installateur MSI propose « Lancer AV1 Encod » à la fin.
     /// </summary>
     public static Task DownloadAndInstallAsync(ReleaseInfo r, IProgress<double> progress, CancellationToken ct = default) =>
+        OperatingSystem.IsMacOS() ? InstallMacAsync(r, progress, ct) :
+        !OperatingSystem.IsWindows() ? throw new PlatformNotSupportedException() :
         UpdatesWithMsi(r) ? InstallMsiAsync(r, progress, ct) : ReplaceExeAsync(r, progress, ct);
 
     /// <summary>Exe autonome : on échange les fichiers (un exe en cours d'exécution peut être renommé sous Windows) puis on relance.</summary>
@@ -173,13 +185,13 @@ public static class Updater
         Process.Start(psi)?.Dispose();
     }
 
-    static string UpdateDir => Path.Combine(Path.GetTempPath(), "AV1Encod", "update");
+    internal static string UpdateDir => Path.Combine(Path.GetTempPath(), "AV1Encod", "update");
 
     static Exception SignatureMismatch() => new InvalidDataException(
         T("the new version is not signed by the same publisher: update refused for security reasons. Download it from the project page on GitHub."));
 
     /// <summary>Télécharge un fichier de release en vérifiant sa taille et, si GitHub la fournit, son empreinte SHA-256.</summary>
-    static async Task DownloadAsync(ReleaseAsset asset, string path, IProgress<double> progress, CancellationToken ct)
+    internal static async Task DownloadAsync(ReleaseAsset asset, string path, IProgress<double> progress, CancellationToken ct)
     {
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         long done = 0;
@@ -222,7 +234,7 @@ public static class Updater
         return fs.ReadAtLeast(head, head.Length, throwOnEndOfStream: false) == head.Length && head.SequenceEqual(magic);
     }
 
-    static void TryDelete(string path)
+    internal static void TryDelete(string path)
     {
         try { File.Delete(path); } catch { }
     }
@@ -239,9 +251,11 @@ public static class Updater
         {
             // pas un MSI tout juste téléchargé : msiexec est peut-être en train de le lire
             if (Directory.Exists(UpdateDir))
-                foreach (var f in Directory.EnumerateFiles(UpdateDir, "*.msi").Where(f => File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddMinutes(-10)))
+                foreach (var f in Directory.EnumerateFiles(UpdateDir).Where(f => f.EndsWith(".msi") || f.EndsWith(".dmg"))
+                             .Where(f => File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddMinutes(-10)))
                     TryDelete(f);
         }
         catch { }
+        if (OperatingSystem.IsMacOS()) CleanupMacUpdate();
     }
 }

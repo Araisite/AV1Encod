@@ -1,5 +1,5 @@
 ﻿# Vérifie les traductions de l'interface (lancé par build.ps1, donc aussi par la CI) :
-#   - chaque texte T("…") du code C# et {l:T '…'} des fenêtres XAML existe dans Resources\fr.json et Resources\es.json ;
+#   - chaque texte T("…") du code C# et {l:T '…'} des fenêtres XAML (WPF et Avalonia) existe dans Resources\fr.json et Resources\es.json ;
 #   - chaque traduction garde les mêmes {0}, {1:N1}… que le texte anglais (sinon plantage à l'affichage) ;
 #   - pas de T($"…") : le texte traduit doit être fixe, les valeurs passent en paramètres : T("{0} file(s)", n).
 # Les textes présents dans les JSON mais plus utilisés sont seulement signalés.
@@ -16,8 +16,9 @@ function ConvertFrom-CSharpLiteral([string]$s) {
         switch ($m.Groups[1].Value) { 'n' { "`n" } 'r' { "`r" } 't' { "`t" } '0' { [string][char]0 } default { $m.Groups[1].Value } } })
 }
 
-$sources = Get-ChildItem $root -Recurse -File -Include *.cs, *.xaml |
-    Where-Object { $_.FullName -notmatch '\\(bin|obj|dist|installer)\\' }
+# *.axaml : fenêtres de la version macOS (dossier mac\, Avalonia), même syntaxe {l:T '…'}
+$sources = Get-ChildItem $root -Recurse -File -Include *.cs, *.xaml, *.axaml |
+    Where-Object { $_.FullName -notmatch '[\\/](bin|obj|dist|installer)[\\/]' }
 
 $keys = [ordered]@{}
 $errors = [System.Collections.Generic.List[string]]::new()

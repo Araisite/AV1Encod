@@ -1,0 +1,155 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="using:AV1Encod"
+        x:Class="AV1Encod.SettingsWindow"
+        Title="{l:T 'Settings'}" Width="780" Height="820" MinWidth="600" MinHeight="500"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+
+    <DockPanel Margin="20,16,20,16">
+        <Button DockPanel.Dock="Bottom" Content="{l:T 'Close'}" IsCancel="True" HorizontalAlignment="Right" MinWidth="100"
+                HorizontalContentAlignment="Center" Margin="0,8,0,0" Click="Close_Click"/>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="0,0,12,0">
+                <!-- À propos -->
+                <Border Classes="card">
+                    <DockPanel>
+                        <Image DockPanel.Dock="Left" Source="avares://AV1Encod/Assets/app.png" Width="56" Height="56" Margin="0,0,16,0" VerticalAlignment="Top"/>
+                        <StackPanel>
+                            <TextBlock Text="AV1 Encod" FontSize="20" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="VersionText" Classes="muted" Margin="0,2,0,0"/>
+                            <TextBlock x:Name="CopyrightText" Classes="muted" Margin="0,2,0,6"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,2,0,10">
+                                <TextBlock Text="{l:T 'Language'}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <ComboBox x:Name="LanguageBox" Width="150" SelectionChanged="Language_Changed">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Name}"/>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </StackPanel>
+                            <WrapPanel>
+                                <Button Classes="link" Content="{l:T 'Project page on GitHub'}" Click="OpenRepo_Click" Margin="0,0,18,4"/>
+                                <Button Classes="link" Content="{l:T 'All releases'}" Click="OpenReleases_Click" Margin="0,0,18,4"/>
+                                <Button Classes="link" Content="{l:T 'Report a problem'}" Click="OpenIssues_Click" Margin="0,0,18,4"/>
+                                <Button Classes="link" Content="{l:T 'License'}" Click="OpenLicense_Click" Margin="0,0,18,4"/>
+                                <Button Classes="link" Content="{l:T 'Privacy'}" Click="OpenPrivacy_Click" Margin="0,0,0,4"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- Mises à jour -->
+                <Border Classes="card">
+                    <StackPanel>
+                        <TextBlock Classes="cardTitle" Text="{l:T 'Updates'}"/>
+                        <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" Text="{l:T 'Not checked yet.'}"/>
+                        <Border x:Name="NotesBox" IsVisible="False" Background="#F9FAFB" BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
+                                CornerRadius="6" Padding="10,8" Margin="0,8,0,0" MaxHeight="160">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <TextBlock x:Name="NotesText" TextWrapping="Wrap" FontSize="12" Classes="muted"/>
+                            </ScrollViewer>
+                        </Border>
+                        <ProgressBar x:Name="UpdateProgress" Height="6" Maximum="1" Margin="0,10,0,0" IsVisible="False"/>
+                        <WrapPanel Margin="0,12,0,0">
+                            <Button x:Name="CheckBtn" Content="{l:T 'Check for updates'}" Margin="0,0,8,0" Click="Check_Click"/>
+                            <Button x:Name="UpdateBtn" Content="{l:T 'Open the download page'}" Classes="primary" IsVisible="False" Click="Update_Click"/>
+                        </WrapPanel>
+                        <CheckBox x:Name="AutoCheckChk" Content="{l:T 'Check automatically at startup'}" Margin="0,8,0,0"
+                                  IsCheckedChanged="AutoCheck_Changed"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Nommage -->
+                <Border Classes="card">
+                    <StackPanel>
+                        <TextBlock Classes="cardTitle" Text="{l:T 'Naming of encoded files'}"/>
+                        <RadioButton x:Name="ShortModeRb" GroupName="Naming" Margin="0,0,0,4" IsCheckedChanged="NamingMode_Changed">
+                            <TextBlock TextWrapping="Wrap">
+                                <Run Text="{l:T 'Short name'}" FontWeight="SemiBold"/><Run Text="{l:T '  —  My.Movie.2026.AV1.mkv, My.Show.S01E03.AV1.mkv'}" Foreground="{StaticResource MutedBrush}"/>
+                            </TextBlock>
+                        </RadioButton>
+                        <RadioButton x:Name="TemplateModeRb" GroupName="Naming" IsCheckedChanged="NamingMode_Changed">
+                            <TextBlock TextWrapping="Wrap">
+                                <Run Text="{l:T 'Radarr / Sonarr format'}" FontWeight="SemiBold"/><Run Text="{l:T '  —  source (WEBDL, Bluray…), languages, HDR and codec in the name, so that Radarr / Sonarr recognize them'}" Foreground="{StaticResource MutedBrush}"/>
+                            </TextBlock>
+                        </RadioButton>
+
+                        <StackPanel x:Name="TemplatePanel" Margin="24,10,0,0">
+                            <TextBlock Text="{l:T 'Movies'}" Classes="fieldLabel"/>
+                            <TextBox x:Name="MovieTemplateBox" Classes="mono" TextWrapping="Wrap" TextChanged="Template_Changed" GotFocus="Template_GotFocus"/>
+                            <TextBlock x:Name="MoviePreview" FontSize="12" TextWrapping="Wrap" Margin="2,4,0,10"/>
+                            <TextBlock Text="{l:T 'Series (files with SxxEyy)'}" Classes="fieldLabel"/>
+                            <TextBox x:Name="SeriesTemplateBox" Classes="mono" TextWrapping="Wrap" TextChanged="Template_Changed" GotFocus="Template_GotFocus"/>
+                            <TextBlock x:Name="SeriesPreview" FontSize="12" TextWrapping="Wrap" Margin="2,4,0,10"/>
+                            <TextBlock Text="{l:T 'Anime (“[Group] Title - 12” releases, or series tagged Anime on TVmaze)'}" Classes="fieldLabel"/>
+                            <TextBox x:Name="AnimeTemplateBox" Classes="mono" TextWrapping="Wrap" TextChanged="Template_Changed" GotFocus="Template_GotFocus"/>
+                            <TextBlock x:Name="AnimePreview" FontSize="12" TextWrapping="Wrap" Margin="2,4,0,10"/>
+
+                            <CheckBox x:Name="OnlineChk" Margin="0,0,0,8" IsCheckedChanged="Online_Changed" VerticalContentAlignment="Top">
+                                <TextBlock TextWrapping="Wrap">
+                                    <Run Text="{l:T 'Look up series info on TVmaze'}" FontWeight="SemiBold"/><Run Text="{l:T ' — episode title, series year, absolute anime numbering, TVDB / IMDb IDs. Free, no account needed; only the series name is sent to api.tvmaze.com.'}" Foreground="{StaticResource MutedBrush}"/>
+                                </TextBlock>
+                            </CheckBox>
+
+                            <Expander Header="{l:T 'Available tokens (click to insert)'}" Margin="0,2,0,8" HorizontalAlignment="Stretch">
+                                <ItemsControl x:Name="TokensList" Margin="0,6,0,0">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding Token}" ToolTip.Tip="{Binding Help}" Tag="{Binding Token}" Click="InsertToken_Click"
+                                                    FontFamily="{StaticResource MonoFont}" FontSize="11" Padding="6,2" Margin="0,0,4,4"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Expander>
+                            <TextBlock TextWrapping="Wrap" FontSize="12" Classes="muted" Margin="0,0,0,8"
+                                       Text="{l:T 'Same syntax as Radarr / Sonarr: a block in braces disappears when the information is missing, along with the text around it (brackets, parentheses, dash). Title, year, source, edition, group and TMDb come from the source file name (or the Radarr folder); languages, audio, HDR and codec come from the analysis and the encode.'}"/>
+                            <Button Content="{l:T 'Restore default formats'}" HorizontalAlignment="Left" Click="ResetTemplates_Click"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Outils -->
+                <Border Classes="card">
+                    <StackPanel>
+                        <TextBlock Classes="cardTitle" Text="{l:T 'External tools'}"/>
+                        <TextBlock TextWrapping="Wrap" Classes="muted" FontSize="12" Margin="0,0,0,8"
+                                   Text="{l:T 'AV1 Encod drives HandBrakeCLI (encoding) and FFmpeg (analysis). On a Mac they install with Homebrew (brew.sh), without administrator rights.'}"/>
+                        <ItemsControl x:Name="ToolsList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,3" ColumnDefinitions="24,110,*">
+                                        <TextBlock Text="{Binding Symbol}" Foreground="{Binding Brush}" FontWeight="Bold"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding Detail}" Classes="muted" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Detail}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="InstallStatus" TextWrapping="Wrap" FontSize="12" Classes="muted" Margin="0,8,0,0" IsVisible="False"/>
+                        <WrapPanel Margin="0,10,0,0">
+                            <Button x:Name="InstallBtn" Content="{l:T 'Install missing tools'}" Margin="0,0,8,0" Click="Install_Click"/>
+                            <Button Content="{l:T 'Logs folder'}" Margin="0,0,8,0" Click="OpenLogs_Click"/>
+                            <Button Content="{l:T 'Settings folder'}" Click="OpenSettingsDir_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Licences -->
+                <Border Classes="card">
+                    <StackPanel Spacing="10">
+                        <TextBlock Classes="cardTitle" Text="{l:T 'Licenses'}" Margin="0"/>
+                        <TextBlock TextWrapping="Wrap" Classes="muted" FontSize="12" LineHeight="18"
+                                   Text="{l:T 'AV1 Encod is free software: you can redistribute and modify it under the terms of the GNU General Public License version 3 or later, published by the Free Software Foundation. It comes WITHOUT ANY WARRANTY, express or implied (see the “License” link above).'}"/>
+                        <TextBlock TextWrapping="Wrap" Classes="muted" FontSize="12" LineHeight="18"
+                                   Text="{l:T 'It does not include any encoder: it uses separately installed tools, each under its own license — HandBrake (GPL-2.0), FFmpeg (LGPL-2.1 / GPL), SVT-AV1 (BSD-3-Clause-Clear), x265 (GPL-2.0). Dolby Vision and Dolby Atmos are trademarks of Dolby Laboratories.'}"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

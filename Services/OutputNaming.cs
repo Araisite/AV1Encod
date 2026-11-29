@@ -441,11 +441,13 @@ public static class OutputNaming
             IsAudio = true, Index = i, Codec = codec, Language = lang, Title = title, Channels = "5.1(side)",
             Profile = profile, Supported = true, IsDefault = i == 1, Selected = true,
         };
+        // chemin au format du système : le dossier parent (« Mon Film (2026) {tmdb-…} ») sert au nommage
+        var root = OperatingSystem.IsWindows() ? @"C:\" : "/Volumes/Media";
         var path = kind switch
         {
-            NamingKind.Series => @"C:\Séries\Ma Série\Saison 01\Ma.Serie.2024.S01E03.Le.Grand.Depart.MULTi.1080p.AMZN.WEB-DL.H264-GROUPE.mkv",
-            NamingKind.Anime => @"C:\Animes\Mon Anime\[Groupe] Mon Anime (2023) - 12v2 (1080p) [ABCD1234].mkv",
-            _ => @"C:\Films\Mon Film (2026) {tmdb-123456}\Mon.Film.2026.MULTi.VFF.2160p.WEB-DL.DV.HDR.H265-GROUPE.mkv",
+            NamingKind.Series => Path.Combine(root, "Séries", "Ma Série", "Saison 01", "Ma.Serie.2024.S01E03.Le.Grand.Depart.MULTi.1080p.AMZN.WEB-DL.H264-GROUPE.mkv"),
+            NamingKind.Anime => Path.Combine(root, "Animes", "Mon Anime", "[Groupe] Mon Anime (2023) - 12v2 (1080p) [ABCD1234].mkv"),
+            _ => Path.Combine(root, "Films", "Mon Film (2026) {tmdb-123456}", "Mon.Film.2026.MULTi.VFF.2160p.WEB-DL.DV.HDR.H265-GROUPE.mkv"),
         };
         var src = new SourceInfo
         {

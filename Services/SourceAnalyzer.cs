@@ -84,7 +84,7 @@ public static class SourceAnalyzer
         var enc = req.Encoder;
         rep.Head(T("Tools"));
         if (req.HandBrake is { } hb) rep.Ok($"HandBrakeCLI {hb.Version}"); else rep.Error(T("HandBrakeCLI not found"));
-        if (req.FfprobePath is not null) rep.Ok(T("ffprobe available")); else rep.Error(T("ffprobe not found (winget install Gyan.FFmpeg)"));
+        if (req.FfprobePath is not null) rep.Ok(T("ffprobe available")); else rep.Error(OperatingSystem.IsWindows() ? T("ffprobe not found (winget install Gyan.FFmpeg)") : T("ffprobe not found (brew install ffmpeg)"));
         if (enc is not null) rep.Ok(T("Encoder: {0}", $"{enc.Title}  [{enc.Name}]")); else rep.Error(T("No encoder selected"));
 
         // ------------------------------------------------------------------ fichier

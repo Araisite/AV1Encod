@@ -13,8 +13,38 @@ public static class QueueScanner
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
     static extern int StrCmpLogicalW(string a, string b);
 
-    /// <summary>Tri « naturel » comme l'Explorateur : E2 avant E10.</summary>
-    public static readonly Comparer<string> NaturalOrder = Comparer<string>.Create(StrCmpLogicalW);
+    /// <summary>Tri « naturel » comme l'Explorateur (ou le Finder) : E2 avant E10.</summary>
+    public static readonly Comparer<string> NaturalOrder =
+        Comparer<string>.Create(OperatingSystem.IsWindows() ? StrCmpLogicalW : CompareNatural);
+
+    /// <summary>Hors Windows : les suites de chiffres sont comparées comme des nombres, le reste sans tenir compte de la casse.</summary>
+    static int CompareNatural(string? a, string? b)
+    {
+        if (a is null || b is null) return a is null ? (b is null ? 0 : -1) : 1;
+        int i = 0, j = 0;
+        while (i < a.Length && j < b.Length)
+        {
+            if (char.IsAsciiDigit(a[i]) && char.IsAsciiDigit(b[j]))
+            {
+                int si = i, sj = j;
+                while (i < a.Length && char.IsAsciiDigit(a[i])) i++;
+                while (j < b.Length && char.IsAsciiDigit(b[j])) j++;
+                var na = a.AsSpan(si, i - si).TrimStart('0');
+                var nb = b.AsSpan(sj, j - sj).TrimStart('0');
+                if (na.Length != nb.Length) return na.Length.CompareTo(nb.Length);
+                var c = na.SequenceCompareTo(nb);
+                if (c != 0) return c;
+            }
+            else
+            {
+                var c = string.Compare(a, i, b, j, 1, StringComparison.CurrentCultureIgnoreCase);
+                if (c != 0) return c;
+                i++;
+                j++;
+            }
+        }
+        return (a.Length - i).CompareTo(b.Length - j);
+    }
 
     public sealed record ScanResult(List<string> Files, int SkippedSamples, int SkippedOutputs);
 

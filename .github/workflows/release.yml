@@ -1,6 +1,7 @@
 # Publier une version :  git tag v1.2.0  &&  git push origin v1.2.0
 # → construit AV1Encod.exe (portable) et AV1Encod.msi (installateur), les fait signer par SignPath si c'est configuré,
-#   et crée la Release GitHub avec les deux fichiers en pièces jointes.
+#   et crée la Release GitHub avec les deux fichiers en pièces jointes ; le job « mac » y ajoute ensuite les images
+#   disque macOS (AV1Encod-mac-arm64.dmg, AV1Encod-mac-x64.dmg).
 # Les applis déjà installées la proposent ensuite d'elles-mêmes (⚙ Paramètres → Mises à jour).
 #
 # Signature (voir docs/signpath.md) : active dès que le secret SIGNPATH_API_TOKEN existe.
@@ -84,5 +85,62 @@ jobs:
           } else {
             "Fichiers non signés : Windows peut afficher « Windows a protégé votre ordinateur » → *Informations complémentaires* → *Exécuter quand même*."
           }
-          $notes += "`n`n**AV1Encod.msi** : installateur (Program Files, menu Démarrer, désinstallation depuis Paramètres → Applications). **AV1Encod.exe** : version portable, un seul fichier."
+          $notes += "`n`n**AV1Encod.msi** : installateur (Program Files, menu Démarrer, désinstallation depuis Paramètres → Applications). **AV1Encod.exe** : version portable, un seul fichier. **AV1Encod-mac-arm64.dmg** / **AV1Encod-mac-x64.dmg** : macOS 14+ (Apple Silicon / Intel), ajoutés quelques minutes après la publication."
           gh release create $env:TAG dist/AV1Encod.exe dist/AV1Encod.msi --title "AV1 Encod $env:TAG" --notes $notes --generate-notes
+
+  # Version macOS (dossier mac/) : images disque Apple Silicon et Intel, ajoutées à la Release créée ci-dessus.
+  # Les applis Mac installées les proposent ensuite d'elles-mêmes (⚙ Paramètres → Mises à jour).
+  # Signature Apple facultative (voir mac/build.sh) : secrets MAC_CERTIFICATE_P12 (base64), MAC_CERTIFICATE_PASSWORD,
+  # MAC_SIGN_IDENTITY, et pour la notarisation APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD.
+  mac:
+    needs: release
+    runs-on: macos-latest
+    env:
+      TAG: ${{ github.ref_name }}
+      MAC_SIGNING: ${{ secrets.MAC_CERTIFICATE_P12 != '' }}
+      MAC_NOTARIZE: ${{ secrets.APPLE_APP_PASSWORD != '' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Import signing certificate
+        if: env.MAC_SIGNING == 'true'
+        env:
+          P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+
+      - name: Notarization profile
+        if: env.MAC_SIGNING == 'true' && env.MAC_NOTARIZE == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          xcrun notarytool store-credentials av1encod --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+          echo "MAC_NOTARY_PROFILE=av1encod" >> "$GITHUB_ENV"
+
+      - name: Build
+        env:
+          MAC_SIGN_IDENTITY: ${{ env.MAC_SIGNING == 'true' && secrets.MAC_SIGN_IDENTITY || '' }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "Tag inattendu : $TAG (attendu : v1.2.3)"; exit 1; fi
+          ./mac/build.sh "${TAG#v}"
+
+      - name: Add to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/mac/AV1Encod-mac-arm64.dmg dist/mac/AV1Encod-mac-x64.dmg --clobber

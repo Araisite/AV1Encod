@@ -28,6 +28,10 @@
     <!-- projet de l'installateur MSI (WiX) : construit à part par build.ps1 -Msi -->
     <Compile Remove="installer\**" />
     <None Remove="installer\**" />
+    <!-- version macOS (Avalonia) : projet séparé dans mac\, qui reprend Services\ et Models\ -->
+    <Compile Remove="mac\**" />
+    <None Remove="mac\**" />
+    <EmbeddedResource Remove="mac\**" />
   </ItemGroup>
 
   <ItemGroup>
