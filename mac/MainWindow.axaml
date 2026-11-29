@@ -2,10 +2,12 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:l="using:AV1Encod"
         x:Class="AV1Encod.MainWindow"
-        Title="AV1 Encod" Width="1180" Height="960" MinWidth="960" MinHeight="700"
+        Title="AV1 Encod" Width="1180" Height="960" MinWidth="960" MinHeight="480"
         WindowStartupLocation="CenterScreen" DragDrop.AllowDrop="True">
 
-    <Grid Margin="16,12,16,16" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*">
+    <!-- fenêtre plus petite que le contenu : on fait défiler la page au lieu de couper le bas (voir FitContent) -->
+    <ScrollViewer x:Name="RootScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <Grid x:Name="RootGrid" Margin="16,12,16,16" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*">
 
         <!-- En-tête + bandeau de mise à jour -->
         <StackPanel Grid.Row="0">
@@ -108,7 +110,7 @@
                 <WrapPanel>
                     <StackPanel Classes="field">
                         <TextBlock Text="{l:T 'Encoder (detected on this Mac)'}" Classes="fieldLabel"/>
-                        <ComboBox x:Name="EncoderBox" Width="450" MaxDropDownHeight="600" SelectionChanged="EncoderBox_SelectionChanged">
+                        <ComboBox x:Name="EncoderBox" Width="350" MaxDropDownHeight="600" SelectionChanged="EncoderBox_SelectionChanged">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal">
@@ -127,7 +129,7 @@
                     <StackPanel Classes="field">
                         <TextBlock x:Name="QLabel" Text="{l:T 'Quality'}" Classes="fieldLabel"/>
                         <StackPanel Orientation="Horizontal">
-                            <Slider x:Name="QSlider" Width="200" Minimum="0" Maximum="63" Value="28" IsSnapToTickEnabled="True" TickFrequency="1"
+                            <Slider x:Name="QSlider" Width="170" Minimum="0" Maximum="63" Value="28" IsSnapToTickEnabled="True" TickFrequency="1"
                                     SmallChange="1" LargeChange="4" VerticalAlignment="Center" ValueChanged="QSlider_ValueChanged"/>
                             <TextBox x:Name="QBox" Width="52" Margin="8,0,0,0" TextAlignment="Center" VerticalAlignment="Center"
                                      Text="{Binding #QSlider.Value, Mode=TwoWay, StringFormat={}{0:F0}}"/>
@@ -135,7 +137,7 @@
                     </StackPanel>
                     <StackPanel Classes="field">
                         <TextBlock Text="{l:T 'Cropping'}" Classes="fieldLabel"/>
-                        <ComboBox x:Name="CropBox" Width="180" SelectionChanged="Option_Changed">
+                        <ComboBox x:Name="CropBox" Width="160" SelectionChanged="Option_Changed">
                             <ComboBoxItem Content="{l:T 'None (0:0:0:0)'}"/>
                             <ComboBoxItem Content="Auto (HandBrake)"/>
                             <ComboBoxItem Content="{l:T 'Auto conservative'}"/>
@@ -143,7 +145,7 @@
                     </StackPanel>
                     <StackPanel Classes="field">
                         <TextBlock Text="{l:T 'Resolution'}" Classes="fieldLabel"/>
-                        <ComboBox x:Name="ResolutionBox" Width="170" SelectionChanged="Resolution_Changed"
+                        <ComboBox x:Name="ResolutionBox" Width="150" SelectionChanged="Resolution_Changed"
                                   ToolTip.Tip="{l:T 'Only shrinks larger videos, keeping the aspect ratio, HDR and Dolby Vision. Ideal for “fake 4K” (upscaled old movies): files up to 10× smaller with no visible loss.'}">
                             <ComboBoxItem Content="{l:T 'Keep source'}"/>
                             <ComboBoxItem Content="1080p max"/>
@@ -234,4 +236,5 @@
             </TabControl>
         </Border>
     </Grid>
+    </ScrollViewer>
 </Window>

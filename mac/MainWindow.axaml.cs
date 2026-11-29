@@ -42,6 +42,7 @@ public partial class MainWindow : Window, IMainView
         AddHandler(DragDrop.DropEvent, Window_Drop);
         Opened += Window_Opened;
         Closing += Window_Closing;
+        RootGrid.LayoutUpdated += (_, _) => FitContent();
 
         var s = _c.Settings;
         CropBox.SelectedIndex = Math.Clamp(s.CropMode, 0, 2);
@@ -174,6 +175,23 @@ public partial class MainWindow : Window, IMainView
         if (_c.Settings.CheckUpdatesAtStartup == true) _ = CheckForUpdateAsync();
         _started = true;
         await AddPendingPathsAsync();
+    }
+
+    /// <summary>Hauteur minimale du rapport / journal en bas de la fenêtre.</summary>
+    const double MinReportHeight = 180;
+
+    /// <summary>
+    /// Le contenu est dans un ScrollViewer : sa hauteur est celle de la fenêtre (le rapport prend la place restante),
+    /// sauf si la fenêtre est trop petite pour les cartes + un rapport minimal, auquel cas la page défile.
+    /// </summary>
+    void FitContent()
+    {
+        var viewport = RootScroll.Bounds.Height;
+        if (viewport <= 0) return;
+        var needed = RootGrid.Margin.Top + RootGrid.Margin.Bottom + MinReportHeight
+                     + RootGrid.Children.Where(c => Grid.GetRow(c) < 5).Sum(c => c.DesiredSize.Height);
+        var height = Math.Max(viewport, needed) - RootGrid.Margin.Top - RootGrid.Margin.Bottom;
+        if (double.IsNaN(RootGrid.Height) || Math.Abs(RootGrid.Height - height) > 0.5) RootGrid.Height = height;
     }
 
     /// <summary>La fenêtre (1180 × 960) ne doit pas dépasser l'écran d'un MacBook.</summary>
