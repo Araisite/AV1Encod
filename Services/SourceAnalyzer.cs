@@ -69,7 +69,9 @@ public static class SourceAnalyzer
     static readonly string[] SupportedSubs = ["subrip", "ass", "ssa", "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "mov_text", "text"];
     /// <summary>Messages bénins juste après un seek dans un flux HEVC/H.264 à GOP ouvert, ou propres au muxer null.</summary>
     static readonly Regex BenignDecodeErrors = new(
-        "Could not find ref with POC|Error constructing the frame RPS|Skipping invalid undecodable NALU|missing picture in access unit|co located POCs unavailable|Last message repeated|non monotonically increasing dts",
+        // « PPS changed between slices » : même cause, formulée ainsi par FFmpeg 9 (images de tête d'un GOP ouvert juste
+        // après le saut, ex. remux Dolby Vision « Custom ») ; n'apparaît qu'au début de chaque extrait, pas en continu
+        "Could not find ref with POC|Error constructing the frame RPS|Skipping invalid undecodable NALU|missing picture in access unit|co located POCs unavailable|PPS changed between slices|Last message repeated|non monotonically increasing dts",
         RegexOptions.Compiled);
 
     /// <summary>Résultats de la vérification approfondie, par fichier (chemin + taille + date).</summary>
