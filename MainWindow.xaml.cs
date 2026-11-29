@@ -31,11 +31,16 @@ public partial class MainWindow : Window
 
     /// <summary>Dernière sélection de pistes faite à la main : reprise par les fichiers ajoutés ensuite.</summary>
     List<TrackPick>? _audioTemplate, _subTemplate;
-    /// <summary>Garder toutes les pistes audio / sous-titres, ou seulement celles choisies (fenêtre « Pistes »).</summary>
-    bool _allAudio, _allSubs, _keepDefaultSub;
+    /// <summary>
+    /// Réglages donnés aux fichiers ajoutés ensuite : les derniers choisis (et ceux affichés quand rien n'est sélectionné).
+    /// Chaque fichier de la file a ensuite les siens (<see cref="QueueItem.Settings"/>).
+    /// </summary>
+    EncodeSettings _defaults;
 
-    bool _ready, _busy, _encoding, _settingDst, _restoring, _stopAfterCurrent;
-    int _encoderChangeSeq;
+    bool _ready, _busy, _encoding, _settingDst, _stopAfterCurrent;
+    /// <summary>true pendant que la section Encodage affiche les réglages d'un fichier : ses changements ne sont pas des modifications.</summary>
+    bool _loading;
+    int _encoderChangeSeq, _panelSeq;
     CancellationTokenSource? _cts;
 
     // Encodage en cours
@@ -47,6 +52,8 @@ public partial class MainWindow : Window
     QueueItem? _current;
     double _lastAverageFps;
     int _currentIndex, _currentTotal;
+    /// <summary>Notifications envoyées l'une après l'autre, dans l'ordre des fichiers.</summary>
+    Task _notifyTail = Task.CompletedTask;
 
     public MainWindow(string[] initialPaths)
     {
@@ -60,23 +67,22 @@ public partial class MainWindow : Window
         Height = Math.Min(Height, work.Height);
         Width = Math.Min(Width, work.Width);
 
-        CropBox.SelectedIndex = Math.Clamp(_settings.CropMode, 0, 2);
-        _allAudio = _settings.AllAudio;
-        _allSubs = _settings.AllSubs;
-        _keepDefaultSub = _settings.KeepDefaultSub;
-        ChaptersChk.IsChecked = _settings.Chapters;
+        _defaults = new EncodeSettings
+        {
+            Encoder = _settings.Encoder, Preset = _settings.Preset, Quality = _settings.Quality,
+            CropMode = Math.Clamp(_settings.CropMode, 0, 2), MaxHeight = _settings.MaxHeight is 1080 or 720 ? _settings.MaxHeight : 0,
+            AllAudio = _settings.AllAudio, AllSubs = _settings.AllSubs, KeepDefaultSub = _settings.KeepDefaultSub,
+            Chapters = _settings.Chapters, ExtraArgs = _settings.ExtraArgs,
+        };
         DeepChk.IsChecked = _settings.DeepCheck;
         LowPrioChk.IsChecked = _settings.LowPriority;
         OverwriteChk.IsChecked = _settings.Overwrite;
-        ResolutionBox.SelectedIndex = _settings.MaxHeight switch { 1080 => 1, 720 => 2, _ => 0 };
         EstimateChk.IsChecked = _settings.EstimateGain;
         MinGainBox.Text = _settings.MinGainPercent.ToString(Fmt.Inv);
         MinGainBox.IsEnabled = _settings.EstimateGain;
-        ExtraBox.Text = _settings.ExtraArgs;
         _ready = true;
         UpdateQueueHeader();
-        UpdatePreview();
-        UpdateTracksSummary();
+        _ = ShowPanelAsync();
     }
 
     // ====================================================================== démarrage
@@ -131,13 +137,15 @@ public partial class MainWindow : Window
         if (gpus.Count > 0) tools.Add(T("GPU: {0}", string.Join(", ", gpus)));
         ToolsText.Text = string.Join("   ·   ", tools);
 
-        SetBusy(false);
-        _restoring = true;
+        // réglages mémorisés ou des fichiers déjà en file : encodeur absent de ce PC, preset inconnu… → valeurs par défaut
+        _loading = true;
         EncoderBox.ItemsSource = _hb.Encoders;
-        EncoderBox.SelectedItem = _hb.Encoders.FirstOrDefault(x => x.Name == _settings.Encoder)
-                                  ?? _hb.Encoders.FirstOrDefault(x => x.Name == "svt_av1_10bit")
-                                  ?? _hb.Encoders.FirstOrDefault();
-        _restoring = false;
+        _loading = false;
+        _defaults = await NormalizeAsync(_defaults);
+        foreach (var q in _queue.ToList()) q.Settings = await NormalizeAsync(q.Settings);
+        SetBusy(false);
+        AssignDestinations();
+        await ShowPanelAsync();
 
         var summary = T("{0} encoders detected", _hb.Encoders.Count);
         summary += hw.Count > 0 ? T(", including hardware: {0}", string.Join(", ", hw)) : " " + T("(no usable hardware encoder)");
@@ -294,31 +302,81 @@ public partial class MainWindow : Window
     }
     // ====================================================================== encodeur
 
-    async void EncoderBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    /// <summary>Encodeur détecté sur ce PC portant ce nom, sinon null.</summary>
+    EncoderInfo? FindEncoder(string name) => _hb?.Encoders.FirstOrDefault(x => x.Name == name);
+
+    EncoderInfo? DefaultEncoder => FindEncoder("svt_av1_10bit") ?? _hb?.Encoders.FirstOrDefault();
+
+    /// <summary>Encodeur des réglages ; sans HandBrake, ses caractéristiques déduites du nom (pour le nommage).</summary>
+    EncoderInfo EncoderFor(EncodeSettings s) => FindEncoder(s.Encoder) ?? EncoderInfo.FromName(s.Encoder);
+
+    async Task<string[]> PresetsAsync(EncoderInfo enc)
     {
-        if (EncoderBox.SelectedItem is not EncoderInfo enc || _hb is null) return;
-        var restore = _restoring && enc.Name == _settings.Encoder;
-        var seq = ++_encoderChangeSeq;
+        if (_hb is null) return [];
+        try { return await HandBrake.GetPresetsAsync(_hb.Path, enc.Name); }
+        catch { return []; }
+    }
 
-        SetStatus(T("Reading the presets of {0}…", enc.Name));
-        string[] presets;
-        try { presets = await HandBrake.GetPresetsAsync(_hb.Path, enc.Name); }
-        catch { presets = []; }
-        if (seq != _encoderChangeSeq) return; // l'utilisateur a déjà changé d'encodeur
+    static string? PreferredPreset(EncoderInfo enc, string[] presets) =>
+        presets.Length == 0 ? null : enc.PreferredPresets.FirstOrDefault(presets.Contains) ?? presets[presets.Length / 2];
 
-        PresetBox.ItemsSource = presets;
-        if (presets.Length > 0)
+    /// <summary>Encodeur présent sur ce PC, preset connu, qualité dans les bornes (sinon les valeurs par défaut de l'encodeur).</summary>
+    async Task<EncodeSettings> NormalizeAsync(EncodeSettings s)
+    {
+        if (_hb is null || (FindEncoder(s.Encoder) ?? DefaultEncoder) is not { } enc) return s;
+        var presets = await PresetsAsync(enc);
+        var same = enc.Name == s.Encoder;
+        return s with
         {
-            var want = restore && presets.Contains(_settings.Preset) ? _settings.Preset
-                     : enc.PreferredPresets.FirstOrDefault(presets.Contains) ?? presets[presets.Length / 2];
-            PresetBox.SelectedItem = want;
+            Encoder = enc.Name,
+            Preset = same && s.Preset is not null && presets.Contains(s.Preset) ? s.Preset : PreferredPreset(enc, presets),
+            Quality = same ? Math.Clamp(s.Quality, 0, enc.MaxQuality) : enc.DefaultQuality,
+        };
+    }
+
+    // ====================================================================== section Encodage (réglages par fichier)
+
+    /// <summary>Réglages affichés : ceux du fichier sélectionné, sinon ceux des prochains fichiers ajoutés.</summary>
+    EncodeSettings PanelSettings => Selected?.Settings ?? _defaults;
+
+    /// <summary>Affiche les réglages du fichier sélectionné (ou ceux par défaut) dans la section Encodage.</summary>
+    async Task ShowPanelAsync()
+    {
+        if (!_ready) return;
+        var seq = ++_panelSeq;
+        var s = PanelSettings;
+        UpdateParamsScope();
+        _loading = true;
+        try
+        {
+            CropBox.SelectedIndex = s.CropMode;
+            ResolutionBox.SelectedIndex = s.MaxHeight switch { 1080 => 1, 720 => 2, _ => 0 };
+            ChaptersChk.IsChecked = s.Chapters;
+            if (ExtraBox.Text != s.ExtraArgs) ExtraBox.Text = s.ExtraArgs;
+            if (FindEncoder(s.Encoder) is { } enc)
+            {
+                EncoderBox.SelectedItem = enc;
+                var presets = await PresetsAsync(enc); // déjà en cache sauf la 1re fois
+                if (seq != _panelSeq) return;          // un autre fichier a été sélectionné entre-temps
+                if (!ReferenceEquals(PresetBox.ItemsSource, presets)) PresetBox.ItemsSource = presets;
+                PresetBox.SelectedItem = s.Preset;
+                PresetBox.IsEnabled = presets.Length > 0;
+                QSlider.Maximum = enc.MaxQuality;
+                QSlider.Value = Math.Clamp(s.Quality, 0, enc.MaxQuality);
+                QLabel.Text = T("{0} (0–{1}) — lower = better quality", enc.QualityName, enc.MaxQuality);
+                EncInfo.Text = EncoderDescription(enc, presets);
+            }
         }
-        PresetBox.IsEnabled = presets.Length > 0;
+        finally
+        {
+            if (seq == _panelSeq) _loading = false;
+        }
+        UpdatePreview();
+        UpdateTracksSummary();
+    }
 
-        QSlider.Maximum = enc.MaxQuality;
-        QSlider.Value = Math.Clamp(restore ? _settings.Quality : enc.DefaultQuality, 0, enc.MaxQuality);
-        QLabel.Text = T("{0} (0–{1}) — lower = better quality", enc.QualityName, enc.MaxQuality);
-
+    static string EncoderDescription(EncoderInfo enc, string[] presets)
+    {
         var info = $"{enc.Impl}";
         info += "   ·   " + (presets.Length > 0 ? T("presets {0} → {1} (from fastest to slowest / most efficient)", presets[0], presets[^1]) : T("no preset"));
         var hdr = enc.KeepsDynamicHdr switch
@@ -328,17 +386,99 @@ public partial class MainWindow : Window
             _ when enc.IsMain && enc.Bits >= 10 => T("HDR10 kept, Dolby Vision / HDR10+ lost"),
             _ => enc.IsMain ? T("8-bit: HDR lost") : "",
         };
-        if (hdr.Length > 0) info += "   ·   " + hdr;
-        EncInfo.Text = info;
+        return hdr.Length > 0 ? info + "   ·   " + hdr : info;
+    }
 
+    /// <summary>À qui s'appliquent les réglages affichés : fichier sélectionné, plusieurs fichiers, ou prochains ajouts.</summary>
+    void UpdateParamsScope()
+    {
+        var n = QueueList.SelectedItems.Count;
+        ParamsScopeRun.Text = "   ·   " + (n == 0 ? T("settings for the next files added") : n == 1 ? T("selected file only") : T("the {0} selected files", n));
+        ApplyQueueBtn.IsEnabled = _queue.Count > (n == 0 ? 0 : 1);
+    }
+
+    /// <summary>
+    /// Un réglage a été changé dans la section Encodage : il s'applique aux fichiers sélectionnés (seulement ce réglage,
+    /// les autres réglages de chacun ne bougent pas) et aux prochains fichiers ajoutés.
+    /// </summary>
+    void Edit(Func<EncodeSettings, EncodeSettings> change, bool renames = false)
+    {
+        if (!_ready || _loading) return;
+        _defaults = change(_defaults);
+        foreach (var q in QueueList.SelectedItems.Cast<QueueItem>().ToList()) q.Settings = change(q.Settings);
+        if (renames) AssignDestinations(); // encodeur, résolution, pistes : présents dans le nom au format Radarr
+        UpdatePreview();
+    }
+
+    async void EncoderBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_ready || _loading || EncoderBox.SelectedItem is not EncoderInfo enc || _hb is null) return;
+        var seq = ++_encoderChangeSeq;
+        var panel = _panelSeq;
+
+        SetStatus(T("Reading the presets of {0}…", enc.Name));
+        var presets = await PresetsAsync(enc);
+        SetStatus(_idleStatus);
+        if (seq != _encoderChangeSeq || panel != _panelSeq) return; // autre encodeur ou autre fichier choisi entre-temps
+
+        var preset = PreferredPreset(enc, presets);
+        Edit(s => s with { Encoder = enc.Name, Preset = preset, Quality = enc.DefaultQuality }, renames: true);
+        await ShowPanelAsync();
+    }
+
+    void Preset_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (PresetBox.SelectedItem is string p) Edit(s => s with { Preset = p });
+    }
+
+    void QSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        var q = (int)QSlider.Value;
+        Edit(s => s with { Quality = q });
+    }
+
+    void Crop_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        var c = Math.Max(0, CropBox.SelectedIndex);
+        Edit(s => s with { CropMode = c });
+    }
+
+    /// <summary>0 = résolution de la source ; 1080 ou 720 = réduction des vidéos plus grandes.</summary>
+    int PanelMaxHeight => ResolutionBox.SelectedIndex switch { 1 => 1080, 2 => 720, _ => 0 };
+
+    void Resolution_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        var h = PanelMaxHeight;
+        Edit(s => s with { MaxHeight = h }, renames: true); // « WEBDL-2160p » devient « WEBDL-1080p » dans les noms au format Radarr
+    }
+
+    void Chapters_Changed(object sender, RoutedEventArgs e)
+    {
+        var on = ChaptersChk.IsChecked == true;
+        Edit(s => s with { Chapters = on });
+    }
+
+    void Extra_Changed(object sender, TextChangedEventArgs e)
+    {
+        var x = ExtraBox.Text;
+        Edit(s => s with { ExtraArgs = x });
+    }
+
+    /// <summary>Copie les réglages vidéo affichés sur toute la file (les pistes restent choisies fichier par fichier).</summary>
+    void ApplyToQueue_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        var model = PanelSettings;
+        var targets = _queue.Where(q => q.Status != QueueStatus.Done).ToList();
+        foreach (var q in targets) q.Settings = q.Settings.WithVideoOf(model);
+        _defaults = _defaults.WithVideoOf(model);
         AssignDestinations();
         UpdatePreview();
-        SetStatus(_idleStatus);
+        SetIdle(T("Encoding settings applied to {0} file(s)", targets.Count) + ".");
     }
 
     // ====================================================================== file d'attente
 
-    EncoderInfo? SelectedEncoder => EncoderBox.SelectedItem as EncoderInfo;
     QueueItem? Selected => QueueList.SelectedItem as QueueItem;
 
     async Task AddPathsAsync(IEnumerable<string> paths)
@@ -348,7 +488,7 @@ public partial class MainWindow : Window
         SetStatus(T("Looking for videos…"));
         var scan = await Task.Run(() => QueueScanner.Expand(list, History.SuccessfulOutputs()));
         var existing = new HashSet<string>(_queue.Select(q => q.SourcePath), StringComparer.OrdinalIgnoreCase);
-        var added = scan.Files.Where(f => !existing.Contains(f)).Select(f => new QueueItem(f)).ToList();
+        var added = scan.Files.Where(f => !existing.Contains(f)).Select(f => new QueueItem(f) { Settings = _defaults }).ToList();
         foreach (var a in added) _queue.Add(a);
         try
         {
@@ -377,7 +517,7 @@ public partial class MainWindow : Window
     /// </summary>
     void AssignDestinations()
     {
-        if (!_ready || SelectedEncoder is null) return;
+        if (!_ready || _hb is null) return;
         var autos = _queue.Where(q => q.DestAuto && q.Status is not (QueueStatus.Encoding or QueueStatus.Done)).ToList();
         foreach (var a in autos) a.DestPath = DestinationFor(a, a.Source);
 
@@ -393,7 +533,7 @@ public partial class MainWindow : Window
 
     string DestinationFor(QueueItem q, SourceInfo? info)
     {
-        var enc = SelectedEncoder!;
+        var enc = EncoderFor(q.Settings);
         var dir = Path.GetDirectoryName(q.SourcePath) ?? "";
         var baseName = Path.GetFileNameWithoutExtension(q.SourcePath);
         var name = _settings.NamingMode == "template"
@@ -406,8 +546,8 @@ public partial class MainWindow : Window
 
     NamingContext NamingFor(QueueItem q, SourceInfo? info) => new()
     {
-        SourcePath = q.SourcePath, Source = info, Encoder = SelectedEncoder!, AllAudio = _allAudio, AllSubs = _allSubs, Online = q.Online,
-        MaxHeight = OutputMaxHeight,
+        SourcePath = q.SourcePath, Source = info, Encoder = EncoderFor(q.Settings), AllAudio = q.Settings.AllAudio, AllSubs = q.Settings.AllSubs,
+        Online = q.Online, MaxHeight = q.Settings.MaxHeight,
     };
 
     /// <summary>
@@ -427,7 +567,7 @@ public partial class MainWindow : Window
 
     // ---- utilisé par ⚙ Paramètres → Nommage
 
-    internal EncoderInfo? CurrentEncoder => SelectedEncoder;
+    internal EncoderInfo? CurrentEncoder => _hb is null ? null : EncoderFor(PanelSettings);
 
     /// <summary>Fichier analysé de la file servant d'exemple pour l'aperçu (film, série ou anime).</summary>
     internal QueueItem? NamingSample(NamingKind kind) =>
@@ -459,6 +599,7 @@ public partial class MainWindow : Window
         }
         var todo = _queue.Count(q => q.Status is not (QueueStatus.Done or QueueStatus.Skipped or QueueStatus.Error));
         EncodeBtn.Content = todo > 1 ? T("▶  Encode the queue ({0})", todo) : T("▶  Start encoding");
+        if (_ready) UpdateParamsScope();
     }
 
     void QueueList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -468,8 +609,7 @@ public partial class MainWindow : Window
         ReportTab.Header = "  " + (it is null ? T("Report") : T("Report: {0}", it.FileName)) + "  ";
         ShowDestination(it);
         ReportScroll.ScrollToTop();
-        UpdatePreview();
-        UpdateTracksSummary();
+        _ = ShowPanelAsync(); // réglages de ce fichier (met aussi à jour la commande et les pistes)
     }
 
     void QueueList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
@@ -530,22 +670,22 @@ public partial class MainWindow : Window
     EncodeOptions BuildOptions(QueueItem item)
     {
         var src = item.Source;
-        var allSubs = _allSubs;
-        var keptSubs = src?.SubtitleTracks.Where(t => allSubs || t.Selected).ToList() ?? [];
+        var s = item.Settings;
+        var keptSubs = src?.SubtitleTracks.Where(t => s.AllSubs || t.Selected).ToList() ?? [];
         return new EncodeOptions
         {
             Source = item.SourcePath,
             Destination = item.DestPath,
-            Encoder = SelectedEncoder,
-            Preset = PresetBox.SelectedItem as string,
-            Quality = (int)QSlider.Value,
-            CropMode = CropBox.SelectedIndex,
-            AllAudio = _allAudio,
-            AllSubs = allSubs,
-            KeepDefaultSub = _keepDefaultSub,
-            Chapters = ChaptersChk.IsChecked == true,
-            ExtraArgs = ExtraBox.Text,
-            MaxHeight = OutputMaxHeight,
+            Encoder = FindEncoder(s.Encoder),
+            Preset = s.Preset,
+            Quality = s.Quality,
+            CropMode = s.CropMode,
+            AllAudio = s.AllAudio,
+            AllSubs = s.AllSubs,
+            KeepDefaultSub = s.KeepDefaultSub,
+            Chapters = s.Chapters,
+            ExtraArgs = s.ExtraArgs,
+            MaxHeight = s.MaxHeight,
             DropDolbyVision = src is { HasDolbyVision: true, KeepableDolbyVision: false },
             AudioTracks = src?.AudioTracks.Where(t => t.Selected).Select(t => t.Index).ToList(),
             SubtitleTracks = src?.SubtitleTracks.Where(t => t.Selected).Select(t => t.Index).ToList(),
@@ -560,22 +700,9 @@ public partial class MainWindow : Window
                     : _queue.Count == 0 ? T("(add a movie or a series folder)") : T("(select a file in the queue)");
     }
 
-    void Option_Changed(object sender, RoutedEventArgs e) => UpdatePreview();
-
-    /// <summary>0 = résolution de la source ; 1080 ou 720 = réduction des vidéos plus grandes.</summary>
-    int OutputMaxHeight => ResolutionBox.SelectedIndex switch { 1 => 1080, 2 => 720, _ => 0 };
-
-    void Resolution_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_ready) return;
-        AssignDestinations(); // « WEBDL-2160p » devient « WEBDL-1080p » dans les noms au format Radarr
-        UpdatePreview();
-    }
-
     void Estimate_Changed(object sender, RoutedEventArgs e) => MinGainBox.IsEnabled = EstimateChk.IsChecked == true;
 
     int MinGainPercent => int.TryParse(MinGainBox.Text.Trim().TrimEnd('%'), System.Globalization.NumberStyles.Integer, Fmt.Inv, out var v) ? Math.Clamp(v, 0, 95) : 15;
-    void QSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdatePreview();
 
     void DstBox_TextChanged(object sender, TextChangedEventArgs e)
     {
@@ -624,17 +751,17 @@ public partial class MainWindow : Window
     {
         SourcePath = item.SourcePath,
         DestPath = item.DestPath,
-        Encoder = SelectedEncoder,
+        Encoder = FindEncoder(item.Settings.Encoder),
         HandBrake = _hb,
         FfprobePath = _ffprobe,
         FfmpegPath = _ffmpeg,
-        AllAudio = _allAudio,
-        AllSubs = _allSubs,
-        KeepDefaultSub = _keepDefaultSub,
-        Chapters = ChaptersChk.IsChecked == true,
+        AllAudio = item.Settings.AllAudio,
+        AllSubs = item.Settings.AllSubs,
+        KeepDefaultSub = item.Settings.KeepDefaultSub,
+        Chapters = item.Settings.Chapters,
         DeepCheck = DeepChk.IsChecked == true,
         Overwrite = OverwriteChk.IsChecked == true,
-        MaxHeight = OutputMaxHeight,
+        MaxHeight = item.Settings.MaxHeight,
         SelectTracks = (audio, subs) => SelectTracksFor(item, audio, subs),
         // le nom au format Radarr dépend de l'analyse (langues, HDR…) : on le recalcule avant de vérifier la destination
         ResolveDestination = info =>
@@ -763,7 +890,7 @@ public partial class MainWindow : Window
 
     async Task StartQueueAsync()
     {
-        if (_busy || _hb is null || SelectedEncoder is null) return;
+        if (_busy || _hb is null) return;
         var todo = _queue.Where(q => q.Status != QueueStatus.Done).ToList();
         if (todo.Count == 0)
         {
@@ -908,7 +1035,7 @@ public partial class MainWindow : Window
             return true;
         }
 
-        var advice = OutputNaming.OutputSize(src.Width, src.Height, 1080).Height < src.Height && OutputMaxHeight == 0
+        var advice = OutputNaming.OutputSize(src.Width, src.Height, 1080).Height < src.Height && item.Settings.MaxHeight == 0
             ? T("try “Resolution: 1080p max” (ideal for old movies in “fake 4K”) or a higher CRF value")
             : T("try a higher CRF value, or keep the source");
         rep.Warn(text + " — " + T("gain below the {0} % minimum", MinGainPercent));
@@ -935,9 +1062,9 @@ public partial class MainWindow : Window
     /// <returns>Done, Failed ou Cancelled</returns>
     async Task<QueueStatus> EncodeItemAsync(QueueItem item, CancellationToken ct)
     {
-        var enc = SelectedEncoder!;
         var src = item.Source!;
         var opts = BuildOptions(item);
+        var enc = opts.Encoder ?? EncoderFor(item.Settings);
         var dst = Path.GetFullPath(opts.Destination);
         Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
 
@@ -1030,6 +1157,7 @@ public partial class MainWindow : Window
             item.Progress = 0;
             entry.Result = "failed";
             History.Append(entry);
+            OnItemFinished(item, entry, rep);
             return QueueStatus.Failed;
         }
 
@@ -1051,12 +1179,35 @@ public partial class MainWindow : Window
             item.SetStatus(QueueStatus.Failed, "⚠ " + T("Suspicious output"));
             entry.Result = "suspect";
             History.Append(entry);
+            OnItemFinished(item, entry, rep);
             return QueueStatus.Failed;
         }
         item.SetStatus(QueueStatus.Done, "✔ " + (rep.Warnings > 0 ? T("Done") + $" (⚠ {rep.Warnings})" : T("Done in {0}", elapsed)));
         entry.Result = rep.Warnings > 0 ? "warning" : "ok";
         History.Append(entry);
+        OnItemFinished(item, entry, rep);
         return QueueStatus.Done;
+    }
+
+    // ====================================================================== notifications
+
+    /// <summary>
+    /// Fichier terminé (réussi ou non) : notification envoyée en arrière-plan, sans jamais bloquer ni faire échouer
+    /// l'encodage ; les envois se suivent dans l'ordre. Un échec est signalé dans le rapport du fichier.
+    /// </summary>
+    void OnItemFinished(QueueItem item, HistoryEntry entry, Reporter rep)
+    {
+        if (!EncodeNotifier.AnyEnabled(_settings)) return;
+        var n = EncodeNotifier.FileFinished(entry, item.Settings.Summary);
+        var previous = _notifyTail;
+        _notifyTail = SendAfterAsync();
+
+        async Task SendAfterAsync()
+        {
+            await previous;
+            var errors = await EncodeNotifier.SendAsync(_settings, n);
+            foreach (var err in errors) rep.Warn(T("Notification not sent — {0}", err));
+        }
     }
     string ItemPrefix() =>
         (_currentTotal > 1 ? T("File {0}/{1}", _currentIndex + 1, _currentTotal) + " · " : "") + (_stopAfterCurrent ? T("(stopping after this file)") + " · " : "");
@@ -1117,9 +1268,11 @@ public partial class MainWindow : Window
     void UpdateTracksSummary()
     {
         if (!_ready) return;
-        var src = TracksItem?.Source;
-        AudioSummaryRun.Text = Summarize(src?.AudioTracks, _allAudio, true);
-        SubsSummaryRun.Text = Summarize(src?.SubtitleTracks, _allSubs, false);
+        var item = TracksItem;
+        var src = item?.Source;
+        var s = item?.Settings ?? _defaults;
+        AudioSummaryRun.Text = Summarize(src?.AudioTracks, s.AllAudio, true);
+        SubsSummaryRun.Text = Summarize(src?.SubtitleTracks, s.AllSubs, false);
         ChooseTracksBtn.IsEnabled = !_busy && src is not null;
     }
 
@@ -1148,20 +1301,26 @@ public partial class MainWindow : Window
             SetIdle(T("First add a file: its tracks are read during the analysis."));
             return;
         }
-        var others = _queue.Count(q => q != item && q.Source is not null && q.Status is not (QueueStatus.Done or QueueStatus.Encoding));
-        var dlg = new TrackPickerWindow(item, _allAudio, _allSubs, _keepDefaultSub, others) { Owner = this };
+        var others = TrackTargets(item).ToList();
+        // épisodes d'une même série : même organisation des pistes, on propose d'office de reporter le choix ;
+        // films différents : chacun garde ses pistes, sauf si l'utilisateur coche la case
+        var series = SeriesKey(item);
+        var sameSeries = series is not null && others.All(q => SeriesKey(q) == series);
+        var cur = item.Settings;
+        var dlg = new TrackPickerWindow(item, cur.AllAudio, cur.AllSubs, cur.KeepDefaultSub, others.Count, sameSeries) { Owner = this };
         if (dlg.ShowDialog() != true) return;
 
-        _allAudio = dlg.AllAudio;
-        _allSubs = dlg.AllSubs;
-        _keepDefaultSub = dlg.KeepDefaultSub;
+        EncodeSettings Picked(EncodeSettings s) => s with { AllAudio = dlg.AllAudio, AllSubs = dlg.AllSubs, KeepDefaultSub = dlg.KeepDefaultSub };
+        item.Settings = Picked(item.Settings);
         // modèle repris par les fichiers ajoutés ensuite (épisodes suivants)
+        _defaults = Picked(_defaults);
         _audioTemplate = TrackSelection.Capture(src.AudioTracks);
         _subTemplate = TrackSelection.Capture(src.SubtitleTracks);
 
         var msg = T("Tracks updated for {0}", item.FileName);
         if (dlg.ApplyToAll)
         {
+            foreach (var q in others) q.Settings = Picked(q.Settings);
             var (applied, byPosition) = ApplyTracksToQueue(item);
             msg = T("Tracks applied to {0} file(s)", applied + 1) +
                   (byPosition > 0 ? " — " + T("{0} by position (tracks differ from the model: check them)", byPosition) : "");
@@ -1173,13 +1332,24 @@ public partial class MainWindow : Window
         SaveSettings();
     }
 
+    /// <summary>Autres fichiers analysés de la file sur lesquels on peut reporter un choix de pistes.</summary>
+    IEnumerable<QueueItem> TrackTargets(QueueItem model) =>
+        _queue.Where(q => q != model && q.Source is not null && q.Status is not (QueueStatus.Done or QueueStatus.Encoding));
+
+    /// <summary>Titre de la série pour un épisode, null pour un film.</summary>
+    static string? SeriesKey(QueueItem q)
+    {
+        var rel = ReleaseName.Parse(Path.GetFileNameWithoutExtension(q.SourcePath), Path.GetFileName(Path.GetDirectoryName(q.SourcePath)));
+        return rel.IsEpisode ? rel.Title.ToLowerInvariant() : null;
+    }
+
     /// <summary>Reporte la sélection de <paramref name="model"/> sur les autres fichiers de la file.</summary>
     (int Applied, int ByPosition) ApplyTracksToQueue(QueueItem model)
     {
         var audio = TrackSelection.Capture(model.Source!.AudioTracks);
         var subs = TrackSelection.Capture(model.Source.SubtitleTracks);
         int applied = 0, byPosition = 0;
-        foreach (var q in _queue.Where(q => q != model && q.Source is not null && q.Status is not (QueueStatus.Done or QueueStatus.Encoding)))
+        foreach (var q in TrackTargets(model))
         {
             var okA = TrackSelection.Apply(q.Source!.AudioTracks, audio);
             var okS = TrackSelection.Apply(q.Source.SubtitleTracks, subs);
@@ -1301,21 +1471,24 @@ public partial class MainWindow : Window
 
     void SaveSettings()
     {
-        if (SelectedEncoder is { } enc) _settings.Encoder = enc.Name;
-        if (PresetBox.SelectedItem is string p) _settings.Preset = p;
-        _settings.Quality = (int)QSlider.Value;
-        _settings.CropMode = CropBox.SelectedIndex;
-        _settings.AllAudio = _allAudio;
-        _settings.AllSubs = _allSubs;
-        _settings.KeepDefaultSub = _keepDefaultSub;
-        _settings.Chapters = ChaptersChk.IsChecked == true;
+        // réglages des prochains fichiers ajoutés (les derniers choisis)
+        var d = _defaults;
+        _settings.Encoder = d.Encoder;
+        if (d.Preset is not null) _settings.Preset = d.Preset;
+        _settings.Quality = d.Quality;
+        _settings.CropMode = d.CropMode;
+        _settings.AllAudio = d.AllAudio;
+        _settings.AllSubs = d.AllSubs;
+        _settings.KeepDefaultSub = d.KeepDefaultSub;
+        _settings.Chapters = d.Chapters;
+        _settings.MaxHeight = d.MaxHeight;
+        _settings.ExtraArgs = d.ExtraArgs;
+        // options communes à la file
         _settings.DeepCheck = DeepChk.IsChecked == true;
         _settings.LowPriority = LowPrioChk.IsChecked == true;
         _settings.Overwrite = OverwriteChk.IsChecked == true;
-        _settings.MaxHeight = OutputMaxHeight;
         _settings.EstimateGain = EstimateChk.IsChecked == true;
         _settings.MinGainPercent = MinGainPercent;
-        _settings.ExtraArgs = ExtraBox.Text;
         _settings.Save();
     }
 }

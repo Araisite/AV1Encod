@@ -78,7 +78,7 @@
                         </ListView.ItemContainerStyle>
                         <ListView.View>
                             <GridView>
-                                <GridViewColumn Header="{l:T 'File'}" Width="310">
+                                <GridViewColumn Header="{l:T 'File'}" Width="250">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <TextBlock Text="{Binding FileName}" ToolTip="{Binding SourcePath}" TextTrimming="CharacterEllipsis"/>
@@ -87,21 +87,28 @@
                                 </GridViewColumn>
                                 <GridViewColumn Header="{l:T 'Duration'}" Width="68" DisplayMemberBinding="{Binding DurationText}"/>
                                 <GridViewColumn Header="{l:T 'Size'}" Width="80" DisplayMemberBinding="{Binding SizeText}"/>
-                                <GridViewColumn Header="{l:T 'Info'}" Width="240">
+                                <GridViewColumn Header="{l:T 'Info'}" Width="180">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding Summary}" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Summary}" ToolTip="{Binding Summary}" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn Header="{l:T 'Status'}" Width="150">
+                                <GridViewColumn Header="{l:T 'Encoding'}" Width="180">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding SettingsText}" ToolTip="{Binding SettingsDetails}" TextTrimming="CharacterEllipsis"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="{l:T 'Status'}" Width="130">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <TextBlock Text="{Binding StatusText}" Foreground="{Binding StatusBrush}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn Header="{l:T 'Progress'}" Width="104">
+                                <GridViewColumn Header="{l:T 'Progress'}" Width="96">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <ProgressBar Value="{Binding Progress}" Maximum="100" Width="88" Height="7" BorderThickness="0"
@@ -109,7 +116,7 @@
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn Header="{l:T 'Result'}" Width="120" DisplayMemberBinding="{Binding Result}"/>
+                                <GridViewColumn Header="{l:T 'Result'}" Width="110" DisplayMemberBinding="{Binding Result}"/>
                             </GridView>
                         </ListView.View>
                     </ListView>
@@ -135,7 +142,15 @@
         <!-- Paramètres -->
         <Border Grid.Row="2" x:Name="ParamsCard" Style="{StaticResource Card}">
             <StackPanel>
-                <TextBlock Style="{StaticResource CardTitle}" Text="{l:T 'Encoding (applies to the whole queue)'}"/>
+                <DockPanel Margin="0,0,0,8">
+                    <Button x:Name="ApplyQueueBtn" DockPanel.Dock="Right" Content="{l:T 'Apply to the whole queue'}" Padding="12,4" Click="ApplyToQueue_Click"
+                            ToolTip="{l:T 'Copy these video settings (encoder, preset, quality, cropping, resolution, chapters, extra arguments) to every file in the queue. Tracks stay chosen file by file (“Choose tracks…”).'}"/>
+                    <TextBlock VerticalAlignment="Center"
+                               ToolTip="{l:T 'Each file keeps its own settings. Select several files (Ctrl or Shift + click) to change them together. Files added next get the last settings chosen.'}">
+                        <Run Text="{l:T 'Encoding'}" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
+                        <Run x:Name="ParamsScopeRun" Text="" Foreground="{StaticResource MutedBrush}"/>
+                    </TextBlock>
+                </DockPanel>
                 <WrapPanel>
                     <StackPanel Style="{StaticResource Field}">
                         <TextBlock Text="{l:T 'Encoder (detected on this PC)'}" Style="{StaticResource FieldLabel}"/>
@@ -152,7 +167,7 @@
                     </StackPanel>
                     <StackPanel Style="{StaticResource Field}">
                         <TextBlock Text="Preset" Style="{StaticResource FieldLabel}"/>
-                        <ComboBox x:Name="PresetBox" Width="110" SelectionChanged="Option_Changed"/>
+                        <ComboBox x:Name="PresetBox" Width="110" SelectionChanged="Preset_Changed"/>
                     </StackPanel>
                     <StackPanel Style="{StaticResource Field}">
                         <TextBlock x:Name="QLabel" Text="{l:T 'Quality'}" Style="{StaticResource FieldLabel}"/>
@@ -165,7 +180,7 @@
                     </StackPanel>
                     <StackPanel Style="{StaticResource Field}">
                         <TextBlock Text="{l:T 'Cropping'}" Style="{StaticResource FieldLabel}"/>
-                        <ComboBox x:Name="CropBox" Width="180" SelectionChanged="Option_Changed">
+                        <ComboBox x:Name="CropBox" Width="180" SelectionChanged="Crop_Changed">
                             <ComboBoxItem Content="{l:T 'None (0:0:0:0)'}"/>
                             <ComboBoxItem Content="Auto (HandBrake)"/>
                             <ComboBoxItem Content="{l:T 'Auto conservative'}"/>
@@ -195,31 +210,38 @@
                                 <Run Text="  "/>
                                 <Run x:Name="AudioSummaryRun" Foreground="{StaticResource TextBrush}" FontWeight="SemiBold"/>
                             </TextBlock>
-                            <TextBlock Margin="0,2,0,2" VerticalAlignment="Center">
+                            <TextBlock Margin="0,2,28,2" VerticalAlignment="Center">
                                 <Run Text="{l:T 'Subtitles'}" Foreground="{StaticResource MutedBrush}"/>
                                 <Run Text="  "/>
                                 <Run x:Name="SubsSummaryRun" Foreground="{StaticResource TextBrush}" FontWeight="SemiBold"/>
                             </TextBlock>
+                            <CheckBox x:Name="ChaptersChk" Content="{l:T 'Chapters'}" Margin="0,2,0,2" VerticalAlignment="Center" VerticalContentAlignment="Center"
+                                      Checked="Chapters_Changed" Unchecked="Chapters_Changed"/>
                         </WrapPanel>
                     </DockPanel>
                 </Border>
 
-                <WrapPanel>
-                    <CheckBox x:Name="ChaptersChk" Content="{l:T 'Chapters'}" Style="{StaticResource Chk}" Checked="Option_Changed" Unchecked="Option_Changed"/>
-                    <CheckBox x:Name="DeepChk" Content="{l:T 'Thorough check (decoding)'}" Style="{StaticResource Chk}"/>
-                    <CheckBox x:Name="LowPrioChk" Content="{l:T 'Low priority'}" Style="{StaticResource Chk}"/>
-                    <CheckBox x:Name="OverwriteChk" Content="{l:T 'Overwrite already encoded files'}" Style="{StaticResource Chk}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,20,6"
-                                ToolTip="{l:T 'Before each encode, three 10 s samples are encoded with the same settings (≈ 30 s to 1 min in 4K) to predict the final size. If the expected gain is too small, the file is skipped instead of spending an hour producing a file as big as, or bigger than, the source.'}">
-                        <CheckBox x:Name="EstimateChk" Content="{l:T 'Estimate the gain before encoding; skip if less than'}" VerticalContentAlignment="Center"
-                                  Checked="Estimate_Changed" Unchecked="Estimate_Changed"/>
-                        <TextBox x:Name="MinGainBox" Width="38" Margin="6,0,4,0" Padding="2,1" TextAlignment="Center" VerticalAlignment="Center"/>
-                        <TextBlock Text="%" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </WrapPanel>
-                <DockPanel Margin="0,6,0,0">
+                <DockPanel Margin="0,0,0,10">
                     <TextBlock DockPanel.Dock="Left" Text="{l:T 'Extra arguments'}" Style="{StaticResource RowLabel}" Margin="0,0,12,0"/>
-                    <TextBox x:Name="ExtraBox" TextChanged="Option_Changed" FontFamily="Consolas"/>
+                    <TextBox x:Name="ExtraBox" TextChanged="Extra_Changed" FontFamily="Consolas"/>
+                </DockPanel>
+
+                <!-- Options communes à toute la file -->
+                <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,0,0,10"/>
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Left" Text="{l:T 'Whole queue'}" Style="{StaticResource RowLabel}" VerticalAlignment="Top" Margin="0,0,18,6"/>
+                    <WrapPanel>
+                        <CheckBox x:Name="DeepChk" Content="{l:T 'Thorough check (decoding)'}" Style="{StaticResource Chk}"/>
+                        <CheckBox x:Name="LowPrioChk" Content="{l:T 'Low priority'}" Style="{StaticResource Chk}"/>
+                        <CheckBox x:Name="OverwriteChk" Content="{l:T 'Overwrite already encoded files'}" Style="{StaticResource Chk}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,20,6"
+                                    ToolTip="{l:T 'Before each encode, three 10 s samples are encoded with the same settings (≈ 30 s to 1 min in 4K) to predict the final size. If the expected gain is too small, the file is skipped instead of spending an hour producing a file as big as, or bigger than, the source.'}">
+                            <CheckBox x:Name="EstimateChk" Content="{l:T 'Estimate the gain before encoding; skip if less than'}" VerticalContentAlignment="Center"
+                                      Checked="Estimate_Changed" Unchecked="Estimate_Changed"/>
+                            <TextBox x:Name="MinGainBox" Width="38" Margin="6,0,4,0" Padding="2,1" TextAlignment="Center" VerticalAlignment="Center"/>
+                            <TextBlock Text="%" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </WrapPanel>
                 </DockPanel>
             </StackPanel>
         </Border>

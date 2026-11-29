@@ -44,6 +44,7 @@ HandBrakeCLI -i "film.mkv" -o "film.AV1.mkv" -f av_mkv -e svt_av1_10bit --encode
 - **Choix des pistes** : garder toutes les pistes audio / sous-titres, ou seulement certaines (par langue en un clic), et appliquer le même choix à toute la saison.
 - **Conservation** du HDR, du Dolby Vision (profil 8.1 → AV1 10.1) et du HDR10+ avec SVT-AV1 10 bits ; audio copié sans perte ; chapitres ; sous-titre « forcé » gardé par défaut.
 - **Vérification du résultat** : codec, durée identique, HDR / Dolby Vision présents, nombre de pistes, gain de place.
+- **Notifications** (facultatives) sur **Discord** (webhook) et / ou par **e-mail** (SMTP2GO) après chaque fichier encodé : chemin de destination, tailles avant / après, place gagnée, durée et vitesse d'encodage, réglages, HDR / Dolby Vision et pistes gardés ; en cas d'échec, le chemin de la source et du journal.
 - **Reprise** : un épisode déjà encodé est ignoré, on peut arrêter et reprendre une saison plus tard.
 - **Historique et statistiques** : chaque encodage est enregistré (tailles avant / après, gain, temps, vitesse, HDR conservé…), avec le total d'espace économisé, filtres et export CSV.
 - **Noms compatibles Radarr / Sonarr** (option) : `Mon Film (2026) {tmdb-123456} [FR+EN][MULTi VFF][WEBDL-2160p][EAC3 Atmos 5.1][DV HDR10][AV1]-GROUPE.mkv`, pour que Radarr reconnaisse la source, les langues et le HDR du fichier encodé.
@@ -92,13 +93,13 @@ C'est tout.
 ## Utilisation
 
 1. **Ajoutez des vidéos** : glissez-les sur la fenêtre (ou boutons *+ Fichiers…* / *+ Dossier (série)…*). Chaque fichier est analysé tout de suite ; cliquez sur une ligne pour voir son rapport détaillé en bas.
-2. **Réglez l'encodage** (appliqué à toute la file) :
+2. **Réglez l'encodage** : chaque fichier a **ses propres réglages** (colonne *Encodage* de la file). La section Encodage montre ceux du fichier sélectionné ; sélectionnez-en plusieurs (Ctrl / Maj + clic) pour les modifier ensemble, ou cliquez sur **Appliquer à toute la file**. Les fichiers ajoutés ensuite reçoivent les derniers réglages choisis. Les options du bas (vérification approfondie, priorité basse, écrasement, estimation du gain) restent communes à toute la file.
    - **Encodeur** : `AV1 10-bit · SVT-AV1 (CPU)` par défaut, le meilleur rapport qualité / taille, qui garde le Dolby Vision. Les encodeurs de carte graphique (NVENC…) sont bien plus rapides mais un peu moins efficaces, et **perdent le Dolby Vision** (le HDR10 reste).
    - **Preset** : plus le nombre est petit, plus c'est lent et efficace. `6` est un bon compromis.
    - **Qualité (CRF)** : plus c'est bas, meilleure est l'image et plus le fichier est gros. `28` convient bien à la 4K, essayez `24`–`26` en 1080p.
    - **Résolution** : *Garder la source*, *1080p max* ou *720p max*. Les vidéos plus grandes sont réduites en gardant les proportions, le HDR et le Dolby Vision. Idéal pour les vieux films vendus en « 4K » qui ne sont que des agrandissements bruités : encodés en 4K, ils peuvent même finir **plus gros** que la source ; en 1080p, ils perdent 75 à 90 % de leur taille sans différence visible.
    - **Estimer le gain avant d'encoder** (activé, seuil 15 %) : AV1 Encod encode d'abord 3 extraits de 10 s avec les mêmes réglages (20 s à 1 min en 4K) pour prédire la taille finale. Si le gain prévu est sous le seuil, le fichier est ignoré dans une file d'attente, ou on vous demande quoi faire s'il est seul, avec un conseil (1080p max, CRF plus élevé). Testé sur deux films : estimation +26 % pour un réel +19 %, et −90 % pour un réel −90 %.
-3. **Pistes** : bouton **Choisir les pistes…** (ou double-clic sur un fichier de la file) pour ne garder que certaines langues ; cochez *Appliquer aussi aux autres fichiers* pour toute la saison.
+3. **Pistes** : bouton **Choisir les pistes…** (ou double-clic sur un fichier de la file) pour ne garder que certaines langues. Le choix ne vaut que pour ce fichier ; cochez *Appliquer aussi aux autres fichiers* pour le reporter (case cochée d'office pour les épisodes d'une même série).
 
    <img src="docs/pistes.png" width="720" alt="Fenêtre de choix des pistes">
 
@@ -184,8 +185,9 @@ Concrètement, AV1 Encod ne contient aucune télémétrie ni statistique d'utili
 | Bouton *Mettre à jour* | GitHub (téléchargement de l'exe ou du MSI) | idem |
 | Installation des outils (si vous acceptez) | winget / dépôts de paquets Microsoft, puis sites de HandBrake et FFmpeg | requêtes de téléchargement de winget |
 | Recherche des infos de séries (option *Chercher les infos des séries sur TVmaze*, désactivée par défaut) | API TVmaze (`api.tvmaze.com`) | le **nom de la série** tiré du nom de fichier, une fois par série |
+| Notifications de fin d'encodage (⚙ Paramètres → *Notifications*, désactivées par défaut) | **votre** webhook Discord (`discord.com`) et / ou l'API SMTP2GO (`api.smtp2go.com`) | les **noms des fichiers**, le **chemin de destination** et les statistiques de l'encodage (tailles, gain, durée, vitesse, réglages) ; pour l'e-mail, votre clé d'API et les adresses saisies |
 
-Vos vidéos, leurs noms et les rapports d'analyse restent sur votre PC. Politiques des services tiers : [GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement), [Microsoft (winget)](https://privacy.microsoft.com/privacystatement), [TVmaze](https://www.tvmaze.com/site/privacy).
+Vos vidéos et les rapports d'analyse restent sur votre PC ; les noms de fichiers n'en sortent que si vous activez les notifications. L'adresse du webhook et la clé d'API SMTP2GO sont enregistrées chiffrées (DPAPI) pour votre compte Windows. Politiques des services tiers : [GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement), [Microsoft (winget)](https://privacy.microsoft.com/privacystatement), [TVmaze](https://www.tvmaze.com/site/privacy), [Discord](https://discord.com/privacy), [SMTP2GO](https://www.smtp2go.com/privacy/).
 
 ## Code signing policy
 

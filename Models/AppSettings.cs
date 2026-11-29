@@ -1,4 +1,7 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace AV1Encod;
 
@@ -39,6 +42,23 @@ public sealed class AppSettings
     /// <summary>Langue de l'interface (fr, en, es) ; null = celle de l'installation, sinon celle de Windows.</summary>
     public string? Language { get; set; }
 
+    // ---- notifications de fin d'encodage (⚙ Paramètres → Notifications), désactivées par défaut
+
+    public bool NotifyDiscord { get; set; }
+    public bool NotifyEmail { get; set; }
+    /// <summary>Adresse d'envoi (doit appartenir à un domaine ou expéditeur vérifié chez SMTP2GO).</summary>
+    public string EmailFrom { get; set; } = "";
+    /// <summary>Destinataires, séparés par des virgules.</summary>
+    public string EmailTo { get; set; } = "";
+    /// <summary>Webhook Discord et clé d'API SMTP2GO, chiffrés pour l'utilisateur Windows (DPAPI) : illisibles ailleurs.</summary>
+    public string DiscordWebhookProtected { get; set; } = "";
+    public string Smtp2GoApiKeyProtected { get; set; } = "";
+
+    [JsonIgnore]
+    public string DiscordWebhook { get => Secret.Unprotect(DiscordWebhookProtected); set => DiscordWebhookProtected = Secret.Protect(value); }
+    [JsonIgnore]
+    public string Smtp2GoApiKey { get => Secret.Unprotect(Smtp2GoApiKeyProtected); set => Smtp2GoApiKeyProtected = Secret.Protect(value); }
+
     public static AppSettings Load() => JsonFile.Load<AppSettings>(FilePath) ?? new AppSettings();
 
     public void Save() => JsonFile.Save(FilePath, this);
@@ -54,6 +74,30 @@ public sealed class AppSettings
                    full.EndsWith(".log", StringComparison.OrdinalIgnoreCase) && File.Exists(full);
         }
         catch { return false; }
+    }
+}
+
+/// <summary>
+/// Secrets des réglages (webhook, clé d'API) chiffrés avec DPAPI pour l'utilisateur Windows courant :
+/// une copie de settings.json sur un autre compte ou un autre PC ne les révèle pas.
+/// </summary>
+public static class Secret
+{
+    static readonly byte[] Entropy = Encoding.UTF8.GetBytes("AV1Encod.settings");
+
+    public static string Protect(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        try { return Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value), Entropy, DataProtectionScope.CurrentUser)); }
+        catch { return ""; }
+    }
+
+    /// <returns>"" si vide ou indéchiffrable (autre compte, autre PC)</returns>
+    public static string Unprotect(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(value), Entropy, DataProtectionScope.CurrentUser)); }
+        catch { return ""; }
     }
 }
 

@@ -19,7 +19,8 @@ public partial class TrackPickerWindow : Window
     public bool KeepDefaultSub { get; private set; }
     public bool ApplyToAll { get; private set; }
 
-    public TrackPickerWindow(QueueItem item, bool allAudio, bool allSubs, bool keepDefaultSub, int otherFiles)
+    /// <param name="applyToAllByDefault">case « appliquer aussi aux autres » cochée d'office (épisodes d'une même série)</param>
+    public TrackPickerWindow(QueueItem item, bool allAudio, bool allSubs, bool keepDefaultSub, int otherFiles, bool applyToAllByDefault)
     {
         InitializeComponent();
         var src = item.Source!;
@@ -39,7 +40,7 @@ public partial class TrackPickerWindow : Window
         SubsGroup.Content = _subs;
 
         ApplyAllChk.Visibility = otherFiles > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ApplyAllChk.IsChecked = otherFiles > 0;
+        ApplyAllChk.IsChecked = otherFiles > 0 && applyToAllByDefault;
         ApplyAllText.Text = T("Also apply to the {0} other file(s) in the queue — tracks matched by language, title and codec (otherwise by position)", otherFiles);
     }
 

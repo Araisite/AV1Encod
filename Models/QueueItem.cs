@@ -32,6 +32,16 @@ public sealed class QueueItem : INotifyPropertyChanged
     /// <summary>Infos TVmaze de la série (si la recherche en ligne est activée).</summary>
     public SeriesMeta? Online { get; set; }
 
+    EncodeSettings _settings = new();
+    /// <summary>Réglages d'encodage propres à ce fichier.</summary>
+    public EncodeSettings Settings
+    {
+        get => _settings;
+        set { Set(ref _settings, value); Notify(nameof(SettingsText)); Notify(nameof(SettingsDetails)); }
+    }
+    public string SettingsText => Settings.Summary;
+    public string SettingsDetails => Settings.Details;
+
     string _dest = "";
     public string DestPath { get => _dest; set => Set(ref _dest, value); }
 
