@@ -54,7 +54,7 @@
                               CanUserSortColumns="False" HeadersVisibility="Column"
                               SelectionChanged="QueueList_SelectionChanged" KeyDown="QueueList_KeyDown" DoubleTapped="QueueList_DoubleTapped">
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="{l:T 'File'}" Width="290">
+                            <DataGridTemplateColumn Header="{l:T 'File'}" Width="225">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding FileName}" ToolTip.Tip="{Binding SourcePath}" TextTrimming="CharacterEllipsis"
@@ -64,14 +64,22 @@
                             </DataGridTemplateColumn>
                             <DataGridTextColumn Header="{l:T 'Duration'}" Width="86" Binding="{Binding DurationText}"/>
                             <DataGridTextColumn Header="{l:T 'Size'}" Width="90" Binding="{Binding SizeText}"/>
-                            <DataGridTemplateColumn Header="{l:T 'Info'}" Width="240">
+                            <DataGridTemplateColumn Header="{l:T 'Info'}" Width="160">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding Summary}" Classes="muted" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0"/>
+                                        <TextBlock Text="{Binding Summary}" ToolTip.Tip="{Binding Summary}" Classes="muted" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="{l:T 'Status'}" Width="150">
+                            <DataGridTemplateColumn Header="{l:T 'Encoding'}" Width="190">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding SettingsText}" ToolTip.Tip="{Binding SettingsDetails}" TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center" Margin="8,0"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="{l:T 'Status'}" Width="130">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding StatusText}" Foreground="{Binding StatusBrush}" FontWeight="SemiBold"
@@ -79,14 +87,14 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="{l:T 'Progress'}" Width="124">
+                            <DataGridTemplateColumn Header="{l:T 'Progress'}" Width="118">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <ProgressBar Value="{Binding Progress}" Maximum="100" Width="88" Height="6" MinWidth="0" VerticalAlignment="Center"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="{l:T 'Result'}" Width="*" MinWidth="110" Binding="{Binding Result}"/>
+                            <DataGridTextColumn Header="{l:T 'Result'}" Width="*" MinWidth="100" Binding="{Binding Result}"/>
                         </DataGrid.Columns>
                     </DataGrid>
                     <TextBlock x:Name="QueueEmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
@@ -106,7 +114,15 @@
         <!-- Paramètres -->
         <Border Grid.Row="2" x:Name="ParamsCard" Classes="card">
             <StackPanel>
-                <TextBlock Classes="cardTitle" Text="{l:T 'Encoding (applies to the whole queue)'}"/>
+                <DockPanel Margin="0,0,0,8">
+                    <Button x:Name="ApplyQueueBtn" DockPanel.Dock="Right" Content="{l:T 'Apply to the whole queue'}" Padding="12,4" Click="ApplyToQueue_Click"
+                            ToolTip.Tip="{l:T 'Copy these video settings (encoder, preset, quality, cropping, resolution, chapters, extra arguments) to every file in the queue. Tracks stay chosen file by file (“Choose tracks…”).'}"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Background="Transparent"
+                                ToolTip.Tip="{l:T 'Each file keeps its own settings. Select several files (⌘ or Shift + click) to change them together. Files added next get the last settings chosen.'}">
+                        <TextBlock Text="{l:T 'Encoding'}" FontSize="14" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="ParamsScopeText" Classes="muted" VerticalAlignment="Bottom"/>
+                    </StackPanel>
+                </DockPanel>
                 <WrapPanel>
                     <StackPanel Classes="field">
                         <TextBlock Text="{l:T 'Encoder (detected on this Mac)'}" Classes="fieldLabel"/>
@@ -124,7 +140,7 @@
                     </StackPanel>
                     <StackPanel Classes="field">
                         <TextBlock Text="Preset" Classes="fieldLabel"/>
-                        <ComboBox x:Name="PresetBox" Width="110" SelectionChanged="Option_Changed"/>
+                        <ComboBox x:Name="PresetBox" Width="110" SelectionChanged="Preset_Changed"/>
                     </StackPanel>
                     <StackPanel Classes="field">
                         <TextBlock x:Name="QLabel" Text="{l:T 'Quality'}" Classes="fieldLabel"/>
@@ -137,7 +153,7 @@
                     </StackPanel>
                     <StackPanel Classes="field">
                         <TextBlock Text="{l:T 'Cropping'}" Classes="fieldLabel"/>
-                        <ComboBox x:Name="CropBox" Width="160" SelectionChanged="Option_Changed">
+                        <ComboBox x:Name="CropBox" Width="160" SelectionChanged="Crop_Changed">
                             <ComboBoxItem Content="{l:T 'None (0:0:0:0)'}"/>
                             <ComboBoxItem Content="Auto (HandBrake)"/>
                             <ComboBoxItem Content="{l:T 'Auto conservative'}"/>
@@ -162,33 +178,39 @@
                                 ToolTip.Tip="{l:T 'Choose the audio and subtitle tracks to keep (double-clicking a file in the queue does the same)'}"/>
                         <TextBlock DockPanel.Dock="Left" Text="{l:T 'Tracks'}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,18,0"/>
                         <WrapPanel VerticalAlignment="Center">
-                            <StackPanel Orientation="Horizontal" Margin="0,2,28,2" Spacing="8">
+                            <StackPanel Orientation="Horizontal" Margin="0,2,28,2" Spacing="8" VerticalAlignment="Center">
                                 <TextBlock Text="Audio" Classes="muted"/>
                                 <TextBlock x:Name="AudioSummaryText" FontWeight="SemiBold"/>
                             </StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,2,0,2" Spacing="8">
+                            <StackPanel Orientation="Horizontal" Margin="0,2,28,2" Spacing="8" VerticalAlignment="Center">
                                 <TextBlock Text="{l:T 'Subtitles'}" Classes="muted"/>
                                 <TextBlock x:Name="SubsSummaryText" FontWeight="SemiBold"/>
                             </StackPanel>
+                            <CheckBox x:Name="ChaptersChk" Content="{l:T 'Chapters'}" IsCheckedChanged="Chapters_Changed"/>
                         </WrapPanel>
                     </DockPanel>
                 </Border>
 
-                <WrapPanel>
-                    <CheckBox x:Name="ChaptersChk" Content="{l:T 'Chapters'}" Classes="chk" IsCheckedChanged="Option_Changed"/>
-                    <CheckBox x:Name="DeepChk" Content="{l:T 'Thorough check (decoding)'}" Classes="chk"/>
-                    <CheckBox x:Name="LowPrioChk" Content="{l:T 'Low priority'}" Classes="chk"/>
-                    <CheckBox x:Name="OverwriteChk" Content="{l:T 'Overwrite already encoded files'}" Classes="chk"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,20,2"
-                                ToolTip.Tip="{l:T 'Before each encode, three 10 s samples are encoded with the same settings (≈ 30 s to 1 min in 4K) to predict the final size. If the expected gain is too small, the file is skipped instead of spending an hour producing a file as big as, or bigger than, the source.'}">
-                        <CheckBox x:Name="EstimateChk" Content="{l:T 'Estimate the gain before encoding; skip if less than'}" IsCheckedChanged="Estimate_Changed"/>
-                        <TextBox x:Name="MinGainBox" Width="44" Margin="6,0,4,0" TextAlignment="Center" VerticalAlignment="Center"/>
-                        <TextBlock Text="%" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </WrapPanel>
-                <DockPanel Margin="0,6,0,0">
+                <DockPanel Margin="0,0,0,10">
                     <TextBlock DockPanel.Dock="Left" Text="{l:T 'Extra arguments'}" Classes="rowLabel"/>
-                    <TextBox x:Name="ExtraBox" Classes="mono" TextChanged="Option_Changed"/>
+                    <TextBox x:Name="ExtraBox" Classes="mono" TextChanged="Extra_Changed"/>
+                </DockPanel>
+
+                <!-- Options communes à toute la file -->
+                <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,0,0,8"/>
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Left" Text="{l:T 'Whole queue'}" Classes="rowLabel" VerticalAlignment="Top" Margin="0,8,18,0"/>
+                    <WrapPanel>
+                        <CheckBox x:Name="DeepChk" Content="{l:T 'Thorough check (decoding)'}" Classes="chk"/>
+                        <CheckBox x:Name="LowPrioChk" Content="{l:T 'Low priority'}" Classes="chk"/>
+                        <CheckBox x:Name="OverwriteChk" Content="{l:T 'Overwrite already encoded files'}" Classes="chk"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,20,2"
+                                    ToolTip.Tip="{l:T 'Before each encode, three 10 s samples are encoded with the same settings (≈ 30 s to 1 min in 4K) to predict the final size. If the expected gain is too small, the file is skipped instead of spending an hour producing a file as big as, or bigger than, the source.'}">
+                            <CheckBox x:Name="EstimateChk" Content="{l:T 'Estimate the gain before encoding; skip if less than'}" IsCheckedChanged="Estimate_Changed"/>
+                            <TextBox x:Name="MinGainBox" Width="44" Margin="6,0,4,0" TextAlignment="Center" VerticalAlignment="Center"/>
+                            <TextBlock Text="%" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </WrapPanel>
                 </DockPanel>
             </StackPanel>
         </Border>

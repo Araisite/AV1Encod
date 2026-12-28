@@ -20,8 +20,10 @@ public partial class MainWindow : Window, IMainView
     readonly MainController _c;
     readonly System.Collections.ObjectModel.ObservableCollection<ReportItem> _noReport = [];
     readonly string[] _initialPaths;
-    bool _ready, _settingDst, _restoring;
-    int _encoderChangeSeq;
+    bool _ready, _settingDst;
+    /// <summary>true pendant que la section Encodage affiche les réglages d'un fichier : ses changements ne sont pas des modifications.</summary>
+    bool _loading;
+    int _encoderChangeSeq, _panelSeq;
 
     public MainWindow(string[] initialPaths)
     {
@@ -36,39 +38,28 @@ public partial class MainWindow : Window, IMainView
         Width = Math.Min(Width, work.Width);
 
         var s = _c.Settings;
-        CropBox.SelectedIndex = Math.Clamp(s.CropMode, 0, 2);
-        ChaptersChk.IsChecked = s.Chapters;
         DeepChk.IsChecked = s.DeepCheck;
         LowPrioChk.IsChecked = s.LowPriority;
         OverwriteChk.IsChecked = s.Overwrite;
-        ResolutionBox.SelectedIndex = s.MaxHeight switch { 1080 => 1, 720 => 2, _ => 0 };
         EstimateChk.IsChecked = s.EstimateGain;
         MinGainBox.Text = s.MinGainPercent.ToString(Fmt.Inv);
         MinGainBox.IsEnabled = s.EstimateGain;
-        ExtraBox.Text = s.ExtraArgs;
         _ready = true;
         UpdateQueueHeader();
-        UpdatePreview();
-        UpdateTracksSummary();
+        _ = ShowPanelAsync();
     }
 
-    // ====================================================================== IMainView : réglages affichés
+    // ====================================================================== IMainView : options communes à la file, sélection
 
-    public EncoderInfo? Encoder => EncoderBox.SelectedItem as EncoderInfo;
-    public string? Preset => PresetBox.SelectedItem as string;
-    public int Quality => (int)QSlider.Value;
-    public int CropMode => CropBox.SelectedIndex;
-    public int OutputMaxHeight => ResolutionBox.SelectedIndex switch { 1 => 1080, 2 => 720, _ => 0 };
-    public bool Chapters => ChaptersChk.IsChecked == true;
     public bool DeepCheck => DeepChk.IsChecked == true;
     public bool LowPriority => LowPrioChk.IsChecked == true;
     public bool Overwrite => OverwriteChk.IsChecked == true;
     public bool EstimateGain => EstimateChk.IsChecked == true;
     public int MinGainPercent =>
         int.TryParse(MinGainBox.Text.Trim().TrimEnd('%'), System.Globalization.NumberStyles.Integer, Fmt.Inv, out var v) ? Math.Clamp(v, 0, 95) : 15;
-    public string ExtraArgs => ExtraBox.Text;
 
     public QueueItem? Selected => QueueList.SelectedItem as QueueItem;
+    public IReadOnlyList<QueueItem> SelectedItems => QueueList.SelectedItems.Cast<QueueItem>().ToList();
 
     public void Select(QueueItem item)
     {
@@ -122,6 +113,7 @@ public partial class MainWindow : Window, IMainView
         QueueEmptyHint.Visibility = _c.Queue.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         QueueCountRun.Text = _c.QueueSummary();
         EncodeBtn.Content = _c.EncodeButtonLabel();
+        UpdateParamsScope();
     }
 
     public void UpdatePreview()
@@ -190,10 +182,10 @@ public partial class MainWindow : Window, IMainView
         if (r.ToolsLine is not null) ToolsText.Text = r.ToolsLine;
         if (_c.HandBrakeCli is { } hb)
         {
-            _restoring = true;
+            _loading = true;
             EncoderBox.ItemsSource = hb.Encoders;
-            EncoderBox.SelectedItem = _c.DefaultEncoder();
-            _restoring = false;
+            _loading = false;
+            await ShowPanelAsync();
         }
         UpdateBusyState();
         _c.SetIdle(r.Summary);
@@ -264,32 +256,112 @@ public partial class MainWindow : Window, IMainView
     void Settings_Click(object sender, RoutedEventArgs e) =>
         new SettingsWindow(this, _c.Settings, _c.AvailableUpdate) { Owner = this }.ShowDialog();
 
-    // ====================================================================== encodeur
+    // ====================================================================== section Encodage (réglages par fichier)
+
+    /// <summary>Affiche les réglages du fichier sélectionné (ou ceux des prochains ajouts) dans la section Encodage.</summary>
+    async Task ShowPanelAsync()
+    {
+        if (!_ready) return;
+        var seq = ++_panelSeq;
+        var s = _c.PanelSettings;
+        UpdateParamsScope();
+        _loading = true;
+        try
+        {
+            CropBox.SelectedIndex = s.CropMode;
+            ResolutionBox.SelectedIndex = s.MaxHeight switch { 1080 => 1, 720 => 2, _ => 0 };
+            ChaptersChk.IsChecked = s.Chapters;
+            if (ExtraBox.Text != s.ExtraArgs) ExtraBox.Text = s.ExtraArgs;
+            if (_c.FindEncoder(s.Encoder) is { } enc)
+            {
+                EncoderBox.SelectedItem = enc;
+                var presets = await _c.PresetsAsync(enc); // déjà en cache sauf la 1re fois
+                if (seq != _panelSeq) return;             // un autre fichier a été sélectionné entre-temps
+                if (!ReferenceEquals(PresetBox.ItemsSource, presets)) PresetBox.ItemsSource = presets;
+                PresetBox.SelectedItem = s.Preset;
+                PresetBox.IsEnabled = presets.Length > 0;
+                QSlider.Maximum = enc.MaxQuality;
+                QSlider.Value = Math.Clamp(s.Quality, 0, enc.MaxQuality);
+                QLabel.Text = MainController.QualityLabel(enc);
+                EncInfo.Text = MainController.EncoderDescription(enc, presets);
+            }
+        }
+        finally
+        {
+            if (seq == _panelSeq) _loading = false;
+        }
+        UpdatePreview();
+        UpdateTracksSummary();
+    }
+
+    /// <summary>À qui s'appliquent les réglages affichés : fichier sélectionné, plusieurs fichiers, ou prochains ajouts.</summary>
+    void UpdateParamsScope()
+    {
+        if (!_ready) return;
+        ParamsScopeRun.Text = _c.ParamsScope();
+        ApplyQueueBtn.IsEnabled = _c.CanApplyToQueue;
+    }
+
+    void Edit(Func<EncodeSettings, EncodeSettings> change, bool renames = false)
+    {
+        if (_ready && !_loading) _c.Edit(change, renames);
+    }
 
     async void EncoderBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (Encoder is not { } enc || _c.HandBrakeCli is not { } hb) return;
-        var restore = _restoring && enc.Name == _c.Settings.Encoder;
+        if (!_ready || _loading || EncoderBox.SelectedItem is not EncoderInfo enc || _c.HandBrakeCli is null) return;
         var seq = ++_encoderChangeSeq;
+        var panel = _panelSeq;
 
         SetStatus(T("Reading the presets of {0}…", enc.Name));
-        string[] presets;
-        try { presets = await HandBrake.GetPresetsAsync(hb.Path, enc.Name); }
-        catch { presets = []; }
-        if (seq != _encoderChangeSeq) return; // l'utilisateur a déjà changé d'encodeur
-
-        PresetBox.ItemsSource = presets;
-        PresetBox.SelectedItem = _c.ChoosePreset(enc, presets, restore);
-        PresetBox.IsEnabled = presets.Length > 0;
-
-        QSlider.Maximum = enc.MaxQuality;
-        QSlider.Value = _c.InitialQuality(enc, restore);
-        QLabel.Text = MainController.QualityLabel(enc);
-        EncInfo.Text = MainController.EncoderDescription(enc, presets);
-
-        _c.OnEncodingOptionsChanged();
+        var presets = await _c.PresetsAsync(enc);
         SetStatus(_c.IdleStatus);
+        if (seq != _encoderChangeSeq || panel != _panelSeq) return; // autre encodeur ou autre fichier choisi entre-temps
+
+        var preset = MainController.PreferredPreset(enc, presets);
+        Edit(s => s with { Encoder = enc.Name, Preset = preset, Quality = enc.DefaultQuality }, renames: true);
+        await ShowPanelAsync();
     }
+
+    void Preset_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (PresetBox.SelectedItem is string p) Edit(s => s with { Preset = p });
+    }
+
+    void QSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        var q = (int)QSlider.Value;
+        Edit(s => s with { Quality = q });
+    }
+
+    void Crop_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_ready) return;
+        var c = Math.Max(0, CropBox.SelectedIndex);
+        Edit(s => s with { CropMode = c });
+    }
+
+    void Resolution_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_ready) return;
+        // 0 = résolution de la source ; « WEBDL-2160p » devient « WEBDL-1080p » dans les noms au format Radarr
+        var h = ResolutionBox.SelectedIndex switch { 1 => 1080, 2 => 720, _ => 0 };
+        Edit(s => s with { MaxHeight = h }, renames: true);
+    }
+
+    void Chapters_Changed(object sender, RoutedEventArgs e)
+    {
+        var on = ChaptersChk.IsChecked == true;
+        Edit(s => s with { Chapters = on });
+    }
+
+    void Extra_Changed(object sender, TextChangedEventArgs e)
+    {
+        var x = ExtraBox.Text;
+        Edit(s => s with { ExtraArgs = x });
+    }
+
+    void ApplyToQueue_Click(object sender, RoutedEventArgs e) => _c.ApplyToQueue();
 
     // ====================================================================== file d'attente
 
@@ -300,8 +372,7 @@ public partial class MainWindow : Window, IMainView
         ReportTab.Header = "  " + (it is null ? T("Report") : T("Report: {0}", it.FileName)) + "  ";
         ShowDestination(it);
         ReportScroll.ScrollToTop();
-        UpdatePreview();
-        UpdateTracksSummary();
+        _ = ShowPanelAsync(); // réglages de ce fichier (met aussi à jour la commande et les pistes)
     }
 
     void QueueList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
@@ -342,18 +413,9 @@ public partial class MainWindow : Window, IMainView
     void Remove_Click(object sender, RoutedEventArgs e) => _c.RemoveItems(QueueList.SelectedItems.Cast<QueueItem>());
     void Clear_Click(object sender, RoutedEventArgs e) => _c.ClearQueue();
 
-    // ====================================================================== réglages
-
-    void Option_Changed(object sender, RoutedEventArgs e) => UpdatePreview();
-
-    void Resolution_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        // « WEBDL-2160p » devient « WEBDL-1080p » dans les noms au format Radarr
-        if (_ready) _c.OnEncodingOptionsChanged();
-    }
+    // ====================================================================== options de la file, destination
 
     void Estimate_Changed(object sender, RoutedEventArgs e) => MinGainBox.IsEnabled = EstimateChk.IsChecked == true;
-    void QSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdatePreview();
 
     void DstBox_TextChanged(object sender, TextChangedEventArgs e)
     {
@@ -390,7 +452,9 @@ public partial class MainWindow : Window, IMainView
             _c.SetIdle(T("First add a file: its tracks are read during the analysis."));
             return;
         }
-        var dlg = new TrackPickerWindow(item, _c.AllAudio, _c.AllSubs, _c.KeepDefaultSub, _c.OtherFilesFor(item)) { Owner = this };
+        var cur = item.Settings;
+        var (others, sameSeries) = _c.TrackTargetsFor(item);
+        var dlg = new TrackPickerWindow(item, cur.AllAudio, cur.AllSubs, cur.KeepDefaultSub, others, sameSeries) { Owner = this };
         if (dlg.ShowDialog() == true) _c.ApplyTrackChoice(item, dlg.AllAudio, dlg.AllSubs, dlg.KeepDefaultSub, dlg.ApplyToAll);
     }
 

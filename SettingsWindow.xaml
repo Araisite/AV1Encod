@@ -125,6 +125,55 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Notifications -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource CardTitle}" Text="{l:T 'Notifications'}"/>
+                        <TextBlock TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,0,0,10"
+                                   Text="{l:T 'Get a message after each encoded file (success or failure): destination path, sizes before / after, space saved, time, speed and settings. Only the services you enable here are contacted.'}"/>
+
+                        <CheckBox x:Name="DiscordChk" Content="{l:T 'Discord (webhook)'}" FontWeight="SemiBold" Margin="0,0,0,6"
+                                  Checked="Notify_Changed" Unchecked="Notify_Changed"/>
+                        <StackPanel x:Name="DiscordPanel" Margin="24,0,0,10">
+                            <TextBlock Text="{l:T 'Webhook URL'}" Style="{StaticResource FieldLabel}"/>
+                            <PasswordBox x:Name="WebhookBox" Padding="6,4" BorderBrush="#D1D5DB" PasswordChanged="Secret_Changed"/>
+                            <TextBlock x:Name="WebhookHint" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0"
+                                       Text="{l:T 'In Discord: channel settings → Integrations → Webhooks → New webhook → Copy webhook URL.'}"/>
+                        </StackPanel>
+
+                        <CheckBox x:Name="EmailChk" Content="{l:T 'E-mail (SMTP2GO)'}" FontWeight="SemiBold" Margin="0,0,0,6"
+                                  Checked="Notify_Changed" Unchecked="Notify_Changed"/>
+                        <StackPanel x:Name="EmailPanel" Margin="24,0,0,10">
+                            <TextBlock Text="{l:T 'SMTP2GO API key'}" Style="{StaticResource FieldLabel}"/>
+                            <PasswordBox x:Name="ApiKeyBox" Padding="6,4" BorderBrush="#D1D5DB" PasswordChanged="Secret_Changed"/>
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="{l:T 'From'}" Style="{StaticResource FieldLabel}"/>
+                                    <TextBox x:Name="EmailFromBox" TextChanged="Email_Changed"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="{l:T 'To (several: separate with commas)'}" Style="{StaticResource FieldLabel}"/>
+                                    <TextBox x:Name="EmailToBox" TextChanged="Email_Changed"/>
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0"
+                                       Text="{l:T 'In SMTP2GO: Sending → API Keys → Add API Key (permission “Emails”). The “From” address must belong to a verified sender domain or single sender.'}"/>
+                        </StackPanel>
+
+                        <DockPanel Margin="0,2,0,0">
+                            <Button x:Name="TestNotifyBtn" DockPanel.Dock="Left" Content="{l:T 'Send a test'}" Click="TestNotify_Click" Margin="0,0,12,0"/>
+                            <TextBlock x:Name="NotifyStatus" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"/>
+                        </DockPanel>
+                        <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,10,0,0"
+                                   Text="{l:T 'The webhook URL and the API key are stored encrypted for your Windows account. Messages contain the file names, the destination folder and the encode statistics.'}"/>
+                    </StackPanel>
+                </Border>
+
                 <!-- Outils -->
                 <Border Style="{StaticResource Card}">
                     <StackPanel>

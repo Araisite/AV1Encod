@@ -41,6 +41,13 @@ public partial class SettingsWindow : Window
         TokensList.ItemsSource = OutputNaming.Tokens.Select(t => new { t.Token, t.Help }).ToList();
         (settings.NamingMode == "template" ? TemplateModeRb : ShortModeRb).IsChecked = true;
         TemplatePanel.IsEnabled = settings.NamingMode == "template";
+        DiscordChk.IsChecked = settings.NotifyDiscord;
+        EmailChk.IsChecked = settings.NotifyEmail;
+        WebhookBox.Password = settings.DiscordWebhook;
+        ApiKeyBox.Password = settings.Smtp2GoApiKey;
+        EmailFromBox.Text = settings.EmailFrom;
+        EmailToBox.Text = settings.EmailTo;
+        UpdateNotifyPanels();
         RefreshTools();
         if (knownRelease is not null) ShowRelease(knownRelease);
         _ready = true;
@@ -199,6 +206,67 @@ public partial class SettingsWindow : Window
         if (!_ready) return;
         _settings.CheckUpdatesAtStartup = AutoCheckChk.IsChecked == true;
         _settings.Save();
+    }
+
+    // ------------------------------------------------------------------ notifications
+
+    void Notify_Changed(object sender, RoutedEventArgs e)
+    {
+        UpdateNotifyPanels();
+        if (!_ready) return;
+        _settings.NotifyDiscord = DiscordChk.IsChecked == true;
+        _settings.NotifyEmail = EmailChk.IsChecked == true;
+        _settings.Save();
+    }
+
+    void Secret_Changed(object sender, RoutedEventArgs e)
+    {
+        UpdateNotifyPanels();
+        if (!_ready) return;
+        _settings.DiscordWebhook = WebhookBox.Password.Trim();
+        _settings.Smtp2GoApiKey = ApiKeyBox.Password.Trim();
+        _settings.Save();
+    }
+
+    void Email_Changed(object sender, TextChangedEventArgs e)
+    {
+        if (!_ready) return;
+        _settings.EmailFrom = EmailFromBox.Text.Trim();
+        _settings.EmailTo = EmailToBox.Text.Trim();
+        _settings.Save();
+    }
+
+    void UpdateNotifyPanels()
+    {
+        if (DiscordPanel is null || EmailPanel is null) return; // pendant InitializeComponent
+        DiscordPanel.IsEnabled = DiscordChk.IsChecked == true;
+        EmailPanel.IsEnabled = EmailChk.IsChecked == true;
+        var bad = EncodeNotifier.CheckWebhook(WebhookBox.Password);
+        WebhookHint.Text = bad is null ? T("In Discord: channel settings → Integrations → Webhooks → New webhook → Copy webhook URL.") : "⚠ " + bad;
+        WebhookHint.Foreground = bad is null ? (Brush)FindResource("MutedBrush") : Palette.Orange;
+    }
+
+    async void TestNotify_Click(object sender, RoutedEventArgs e)
+    {
+        if (!EncodeNotifier.AnyEnabled(_settings))
+        {
+            NotifyStatus.Text = T("Enable Discord and / or SMTP2GO and fill in their fields first.");
+            return;
+        }
+        TestNotifyBtn.IsEnabled = false;
+        NotifyStatus.Text = T("Sending…");
+        try
+        {
+            var errors = await EncodeNotifier.SendAsync(_settings, EncodeNotifier.Test());
+            var sent = new List<string>();
+            if (EncodeNotifier.DiscordEnabled(_settings) && !errors.Any(x => x.StartsWith("Discord"))) sent.Add("Discord");
+            if (EncodeNotifier.EmailEnabled(_settings) && !errors.Any(x => x.StartsWith("SMTP2GO"))) sent.Add("SMTP2GO");
+            var lines = new List<string>();
+            if (sent.Count > 0) lines.Add("✔ " + T("Test sent: {0}", string.Join(", ", sent)));
+            lines.AddRange(errors.Select(x => "✖ " + x));
+            NotifyStatus.Text = string.Join("\n", lines);
+        }
+        finally { TestNotifyBtn.IsEnabled = true; }
     }
 
     // ------------------------------------------------------------------ outils

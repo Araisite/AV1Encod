@@ -14,29 +14,23 @@ public enum AskIcon { None, Info, Question, Warning, Error }
 public enum TaskbarProgress { None, Indeterminate, Normal, Error }
 
 /// <summary>
-/// Ce que la fenêtre principale fournit au contrôleur : valeurs des réglages affichés, et affichage.
+/// Ce que la fenêtre principale fournit au contrôleur : options communes à la file, sélection, et affichage
+/// (les réglages d'encodage, eux, sont propres à chaque fichier : <see cref="QueueItem.Settings"/>).
 /// Implémentée par la fenêtre WPF (Windows, MainWindow.xaml.cs) et par la fenêtre Avalonia (macOS, mac/MainWindow.axaml.cs).
 /// Toutes les méthodes sont appelées depuis le thread de l'interface.
 /// </summary>
 public interface IMainView
 {
-    EncoderInfo? Encoder { get; }
-    string? Preset { get; }
-    int Quality { get; }
-    /// <summary>0 = aucun, 1 = auto, 2 = auto conservateur</summary>
-    int CropMode { get; }
-    /// <summary>0 = résolution de la source ; 1080 ou 720 = réduction des vidéos plus grandes.</summary>
-    int OutputMaxHeight { get; }
-    bool Chapters { get; }
     bool DeepCheck { get; }
     bool LowPriority { get; }
     bool Overwrite { get; }
     bool EstimateGain { get; }
     int MinGainPercent { get; }
-    string ExtraArgs { get; }
 
     /// <summary>Fichier sélectionné dans la file.</summary>
     QueueItem? Selected { get; }
+    /// <summary>Tous les fichiers sélectionnés : un réglage changé s'applique à chacun.</summary>
+    IReadOnlyList<QueueItem> SelectedItems { get; }
     /// <summary>Sélectionne un fichier de la file et le fait défiler à l'écran.</summary>
     void Select(QueueItem item);
     void ShowDestination(QueueItem? item);
@@ -79,10 +73,17 @@ public sealed class MainController(IMainView view, AppSettings settings)
     public string IdleStatus { get; private set; } = T("Ready.");
     public ReleaseInfo? AvailableUpdate { get; private set; }
 
-    /// <summary>Garder toutes les pistes audio / sous-titres, ou seulement celles choisies (fenêtre « Pistes »).</summary>
-    public bool AllAudio { get; private set; } = settings.AllAudio;
-    public bool AllSubs { get; private set; } = settings.AllSubs;
-    public bool KeepDefaultSub { get; private set; } = settings.KeepDefaultSub;
+    /// <summary>
+    /// Réglages donnés aux fichiers ajoutés ensuite : les derniers choisis (et ceux affichés quand rien n'est sélectionné).
+    /// Chaque fichier de la file a ensuite les siens (<see cref="QueueItem.Settings"/>).
+    /// </summary>
+    public EncodeSettings Defaults { get; private set; } = new()
+    {
+        Encoder = settings.Encoder, Preset = settings.Preset, Quality = settings.Quality,
+        CropMode = Math.Clamp(settings.CropMode, 0, 2), MaxHeight = settings.MaxHeight is 1080 or 720 ? settings.MaxHeight : 0,
+        AllAudio = settings.AllAudio, AllSubs = settings.AllSubs, KeepDefaultSub = settings.KeepDefaultSub,
+        Chapters = settings.Chapters, ExtraArgs = settings.ExtraArgs,
+    };
     /// <summary>Dernière sélection de pistes faite à la main : reprise par les fichiers ajoutés ensuite.</summary>
     List<TrackPick>? _audioTemplate, _subTemplate;
 
@@ -102,6 +103,8 @@ public sealed class MainController(IMainView view, AppSettings settings)
     QueueItem? _current;
     double _lastAverageFps;
     int _currentIndex, _currentTotal;
+    /// <summary>Notifications envoyées l'une après l'autre, dans l'ordre des fichiers.</summary>
+    Task _notifyTail = Task.CompletedTask;
 
     // ====================================================================== état
 
@@ -154,19 +157,18 @@ public sealed class MainController(IMainView view, AppSettings settings)
         var gpus = await Task.Run(Native.GpuNames);
         var tools = new List<string> { $"HandBrake {HandBrakeCli.Version}", Ffprobe is null ? "ffprobe ✖" : "ffprobe ✔", Ffmpeg is null ? "ffmpeg ✖" : "ffmpeg ✔" };
         if (gpus.Count > 0) tools.Add(T("GPU: {0}", string.Join(", ", gpus)));
+
+        // réglages mémorisés ou des fichiers déjà en file : encodeur absent de ce poste, preset inconnu… → valeurs par défaut
+        Defaults = await NormalizeAsync(Defaults);
+        foreach (var q in Queue.ToList()) q.Settings = await NormalizeAsync(q.Settings);
         SetBusy(false);
+        AssignDestinations();
 
         var summary = T("{0} encoders detected", HandBrakeCli.Encoders.Count);
         summary += hw.Count > 0 ? T(", including hardware: {0}", string.Join(", ", hw)) : " " + T("(no usable hardware encoder)");
         if (Ffprobe is null) summary += "   ·   ⚠ " + T("ffprobe not found: install FFmpeg from ⚙ Settings");
         return new(string.Join("   ·   ", tools), summary + ".");
     }
-
-    /// <summary>Encodeur à sélectionner après la détection : celui des réglages, sinon SVT-AV1 10 bits.</summary>
-    public EncoderInfo? DefaultEncoder() =>
-        HandBrakeCli?.Encoders.FirstOrDefault(x => x.Name == Settings.Encoder)
-        ?? HandBrakeCli?.Encoders.FirstOrDefault(x => x.Name == "svt_av1_10bit")
-        ?? HandBrakeCli?.Encoders.FirstOrDefault();
 
     /// <summary>Premier lancement (ou outil supprimé) : propose l'installation automatique (winget / Homebrew).</summary>
     public async Task OfferToolInstallAsync()
@@ -290,13 +292,38 @@ public sealed class MainController(IMainView view, AppSettings settings)
 
     // ====================================================================== encodeur
 
-    /// <summary>Preset à sélectionner : celui des réglages (au démarrage), sinon le préféré de l'encodeur, sinon le médian.</summary>
-    public string? ChoosePreset(EncoderInfo enc, string[] presets, bool restore) =>
-        presets.Length == 0 ? null
-        : restore && presets.Contains(Settings.Preset) ? Settings.Preset
-        : enc.PreferredPresets.FirstOrDefault(presets.Contains) ?? presets[presets.Length / 2];
+    /// <summary>Encodeur détecté sur ce poste portant ce nom, sinon null.</summary>
+    public EncoderInfo? FindEncoder(string name) => HandBrakeCli?.Encoders.FirstOrDefault(x => x.Name == name);
 
-    public int InitialQuality(EncoderInfo enc, bool restore) => Math.Clamp(restore ? Settings.Quality : enc.DefaultQuality, 0, enc.MaxQuality);
+    EncoderInfo? DefaultEncoder => FindEncoder("svt_av1_10bit") ?? HandBrakeCli?.Encoders.FirstOrDefault();
+
+    /// <summary>Encodeur des réglages ; sans HandBrake, ses caractéristiques déduites du nom (pour le nommage).</summary>
+    EncoderInfo EncoderFor(EncodeSettings s) => FindEncoder(s.Encoder) ?? EncoderInfo.FromName(s.Encoder);
+
+    public async Task<string[]> PresetsAsync(EncoderInfo enc)
+    {
+        if (HandBrakeCli is null) return [];
+        try { return await HandBrake.GetPresetsAsync(HandBrakeCli.Path, enc.Name); }
+        catch { return []; }
+    }
+
+    /// <summary>Preset proposé pour un encodeur : son préféré, sinon le médian.</summary>
+    public static string? PreferredPreset(EncoderInfo enc, string[] presets) =>
+        presets.Length == 0 ? null : enc.PreferredPresets.FirstOrDefault(presets.Contains) ?? presets[presets.Length / 2];
+
+    /// <summary>Encodeur présent sur ce poste, preset connu, qualité dans les bornes (sinon les valeurs par défaut de l'encodeur).</summary>
+    async Task<EncodeSettings> NormalizeAsync(EncodeSettings s)
+    {
+        if (HandBrakeCli is null || (FindEncoder(s.Encoder) ?? DefaultEncoder) is not { } enc) return s;
+        var presets = await PresetsAsync(enc);
+        var same = enc.Name == s.Encoder;
+        return s with
+        {
+            Encoder = enc.Name,
+            Preset = same && s.Preset is not null && presets.Contains(s.Preset) ? s.Preset : PreferredPreset(enc, presets),
+            Quality = same ? Math.Clamp(s.Quality, 0, enc.MaxQuality) : enc.DefaultQuality,
+        };
+    }
 
     public static string QualityLabel(EncoderInfo enc) => enc.HigherQualityIsBetter
         ? T("{0} (0–{1}) — higher = better quality", enc.QualityName, enc.MaxQuality)
@@ -318,11 +345,45 @@ public sealed class MainController(IMainView view, AppSettings settings)
         return info;
     }
 
-    /// <summary>Encodeur, preset ou résolution changés : les noms de sortie en dépendent.</summary>
-    public void OnEncodingOptionsChanged()
+    // ====================================================================== section Encodage (réglages par fichier)
+
+    /// <summary>Réglages affichés : ceux du fichier sélectionné, sinon ceux des prochains fichiers ajoutés.</summary>
+    public EncodeSettings PanelSettings => view.Selected?.Settings ?? Defaults;
+
+    /// <summary>« · fichier sélectionné uniquement » : à qui s'appliquent les réglages affichés.</summary>
+    public string ParamsScope()
     {
+        var n = view.SelectedItems.Count;
+        return "   ·   " + (n == 0 ? T("settings for the next files added") : n == 1 ? T("selected file only") : T("the {0} selected files", n));
+    }
+
+    /// <summary>« Appliquer à toute la file » : utile s'il y a d'autres fichiers que celui affiché.</summary>
+    public bool CanApplyToQueue => Queue.Count > (view.SelectedItems.Count == 0 ? 0 : 1);
+
+    /// <summary>
+    /// Un réglage a été changé dans la section Encodage : il s'applique aux fichiers sélectionnés (seulement ce réglage,
+    /// les autres réglages de chacun ne bougent pas) et aux prochains fichiers ajoutés.
+    /// </summary>
+    /// <param name="renames">encodeur, résolution : présents dans le nom de sortie</param>
+    public void Edit(Func<EncodeSettings, EncodeSettings> change, bool renames = false)
+    {
+        Defaults = change(Defaults);
+        foreach (var q in view.SelectedItems.ToList()) q.Settings = change(q.Settings);
+        if (renames) AssignDestinations();
+        view.UpdatePreview();
+    }
+
+    /// <summary>Copie les réglages vidéo affichés sur toute la file (les pistes restent choisies fichier par fichier).</summary>
+    public void ApplyToQueue()
+    {
+        if (Busy) return;
+        var model = PanelSettings;
+        var targets = Queue.Where(q => q.Status != QueueStatus.Done).ToList();
+        foreach (var q in targets) q.Settings = q.Settings.WithVideoOf(model);
+        Defaults = Defaults.WithVideoOf(model);
         AssignDestinations();
         view.UpdatePreview();
+        SetIdle(T("Encoding settings applied to {0} file(s)", targets.Count) + ".");
     }
 
     // ====================================================================== file d'attente
@@ -334,7 +395,7 @@ public sealed class MainController(IMainView view, AppSettings settings)
         SetStatus(T("Looking for videos…"));
         var scan = await Task.Run(() => QueueScanner.Expand(list, History.SuccessfulOutputs()));
         var existing = new HashSet<string>(Queue.Select(q => q.SourcePath), StringComparer.OrdinalIgnoreCase);
-        var added = scan.Files.Where(f => !existing.Contains(f)).Select(f => new QueueItem(f)).ToList();
+        var added = scan.Files.Where(f => !existing.Contains(f)).Select(f => new QueueItem(f) { Settings = Defaults }).ToList();
         foreach (var a in added) Queue.Add(a);
         try
         {
@@ -397,7 +458,7 @@ public sealed class MainController(IMainView view, AppSettings settings)
     /// </summary>
     public void AssignDestinations()
     {
-        if (view.Encoder is null) return;
+        if (HandBrakeCli is null) return;
         var autos = Queue.Where(q => q.DestAuto && q.Status is not (QueueStatus.Encoding or QueueStatus.Done)).ToList();
         foreach (var a in autos) a.DestPath = DestinationFor(a, a.Source);
 
@@ -413,7 +474,7 @@ public sealed class MainController(IMainView view, AppSettings settings)
 
     string DestinationFor(QueueItem q, SourceInfo? info)
     {
-        var enc = view.Encoder!;
+        var enc = EncoderFor(q.Settings);
         var dir = Path.GetDirectoryName(q.SourcePath) ?? "";
         var baseName = Path.GetFileNameWithoutExtension(q.SourcePath);
         var name = Settings.NamingMode == "template"
@@ -426,14 +487,16 @@ public sealed class MainController(IMainView view, AppSettings settings)
 
     NamingContext NamingFor(QueueItem q, SourceInfo? info) => new()
     {
-        SourcePath = q.SourcePath, Source = info, Encoder = view.Encoder!, AllAudio = AllAudio, AllSubs = AllSubs, Online = q.Online,
-        MaxHeight = view.OutputMaxHeight,
+        SourcePath = q.SourcePath, Source = info, Encoder = EncoderFor(q.Settings), AllAudio = q.Settings.AllAudio, AllSubs = q.Settings.AllSubs,
+        Online = q.Online, MaxHeight = q.Settings.MaxHeight,
     };
 
     /// <summary>Destination tapée à la main ; champ vidé = retour au nom automatique.</summary>
     public void SetDestination(QueueItem item, string text)
     {
         var t = text.Trim().Trim('"');
+        // le champ affiche la destination actuelle : pas une saisie (Avalonia signale ce changement après coup), le nom reste automatique
+        if (t == item.DestPath) return;
         if (t.Length == 0)
         {
             item.DestAuto = true;
@@ -464,7 +527,7 @@ public sealed class MainController(IMainView view, AppSettings settings)
 
     // ---- utilisé par ⚙ Paramètres → Nommage
 
-    public EncoderInfo? CurrentEncoder => view.Encoder;
+    public EncoderInfo? CurrentEncoder => HandBrakeCli is null ? null : EncoderFor(PanelSettings);
 
     /// <summary>Fichier analysé de la file servant d'exemple pour l'aperçu (film, série ou anime).</summary>
     public QueueItem? NamingSample(NamingKind kind) =>
@@ -483,22 +546,22 @@ public sealed class MainController(IMainView view, AppSettings settings)
     public EncodeOptions BuildOptions(QueueItem item)
     {
         var src = item.Source;
-        var allSubs = AllSubs;
-        var keptSubs = src?.SubtitleTracks.Where(t => allSubs || t.Selected).ToList() ?? [];
+        var s = item.Settings;
+        var keptSubs = src?.SubtitleTracks.Where(t => s.AllSubs || t.Selected).ToList() ?? [];
         return new EncodeOptions
         {
             Source = item.SourcePath,
             Destination = item.DestPath,
-            Encoder = view.Encoder,
-            Preset = view.Preset,
-            Quality = view.Quality,
-            CropMode = view.CropMode,
-            AllAudio = AllAudio,
-            AllSubs = allSubs,
-            KeepDefaultSub = KeepDefaultSub,
-            Chapters = view.Chapters,
-            ExtraArgs = view.ExtraArgs,
-            MaxHeight = view.OutputMaxHeight,
+            Encoder = FindEncoder(s.Encoder),
+            Preset = s.Preset,
+            Quality = s.Quality,
+            CropMode = s.CropMode,
+            AllAudio = s.AllAudio,
+            AllSubs = s.AllSubs,
+            KeepDefaultSub = s.KeepDefaultSub,
+            Chapters = s.Chapters,
+            ExtraArgs = s.ExtraArgs,
+            MaxHeight = s.MaxHeight,
             DropDolbyVision = src is { HasDolbyVision: true, KeepableDolbyVision: false },
             AudioTracks = src?.AudioTracks.Where(t => t.Selected).Select(t => t.Index).ToList(),
             SubtitleTracks = src?.SubtitleTracks.Where(t => t.Selected).Select(t => t.Index).ToList(),
@@ -517,17 +580,17 @@ public sealed class MainController(IMainView view, AppSettings settings)
     {
         SourcePath = item.SourcePath,
         DestPath = item.DestPath,
-        Encoder = view.Encoder,
+        Encoder = FindEncoder(item.Settings.Encoder),
         HandBrake = HandBrakeCli,
         FfprobePath = Ffprobe,
         FfmpegPath = Ffmpeg,
-        AllAudio = AllAudio,
-        AllSubs = AllSubs,
-        KeepDefaultSub = KeepDefaultSub,
-        Chapters = view.Chapters,
+        AllAudio = item.Settings.AllAudio,
+        AllSubs = item.Settings.AllSubs,
+        KeepDefaultSub = item.Settings.KeepDefaultSub,
+        Chapters = item.Settings.Chapters,
         DeepCheck = view.DeepCheck,
         Overwrite = view.Overwrite,
-        MaxHeight = view.OutputMaxHeight,
+        MaxHeight = item.Settings.MaxHeight,
         SelectTracks = (audio, subs) => SelectTracksFor(item, audio, subs),
         // le nom au format Radarr dépend de l'analyse (langues, HDR…) : on le recalcule avant de vérifier la destination
         ResolveDestination = info =>
@@ -664,7 +727,7 @@ public sealed class MainController(IMainView view, AppSettings settings)
 
     public async Task StartQueueAsync()
     {
-        if (Busy || HandBrakeCli is null || view.Encoder is null) return;
+        if (Busy || HandBrakeCli is null) return;
         var todo = Queue.Where(q => q.Status != QueueStatus.Done).ToList();
         if (todo.Count == 0)
         {
@@ -815,7 +878,7 @@ public sealed class MainController(IMainView view, AppSettings settings)
             return true;
         }
 
-        var advice = OutputNaming.OutputSize(src.Width, src.Height, 1080).Height < src.Height && view.OutputMaxHeight == 0
+        var advice = OutputNaming.OutputSize(src.Width, src.Height, 1080).Height < src.Height && item.Settings.MaxHeight == 0
             ? T("try “Resolution: 1080p max” (ideal for old movies in “fake 4K”) or a higher CRF value")
             : T("try a higher CRF value, or keep the source");
         rep.Warn(text + " — " + T("gain below the {0} % minimum", minGain));
@@ -842,9 +905,9 @@ public sealed class MainController(IMainView view, AppSettings settings)
     /// <returns>Done, Failed ou Cancelled</returns>
     async Task<QueueStatus> EncodeItemAsync(QueueItem item, CancellationToken ct)
     {
-        var enc = view.Encoder!;
         var src = item.Source!;
         var opts = BuildOptions(item);
+        var enc = opts.Encoder ?? EncoderFor(item.Settings);
         var dst = Path.GetFullPath(opts.Destination);
         Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
 
@@ -940,6 +1003,7 @@ public sealed class MainController(IMainView view, AppSettings settings)
             item.Progress = 0;
             entry.Result = "failed";
             History.Append(entry);
+            OnItemFinished(item, entry, rep);
             return QueueStatus.Failed;
         }
 
@@ -961,12 +1025,35 @@ public sealed class MainController(IMainView view, AppSettings settings)
             item.SetStatus(QueueStatus.Failed, "⚠ " + T("Suspicious output"));
             entry.Result = "suspect";
             History.Append(entry);
+            OnItemFinished(item, entry, rep);
             return QueueStatus.Failed;
         }
         item.SetStatus(QueueStatus.Done, "✔ " + (rep.Warnings > 0 ? T("Done") + $" (⚠ {rep.Warnings})" : T("Done in {0}", elapsed)));
         entry.Result = rep.Warnings > 0 ? "warning" : "ok";
         History.Append(entry);
+        OnItemFinished(item, entry, rep);
         return QueueStatus.Done;
+    }
+
+    // ====================================================================== notifications
+
+    /// <summary>
+    /// Fichier terminé (réussi ou non) : notification envoyée en arrière-plan, sans jamais bloquer ni faire échouer
+    /// l'encodage ; les envois se suivent dans l'ordre. Un échec est signalé dans le rapport du fichier.
+    /// </summary>
+    void OnItemFinished(QueueItem item, HistoryEntry entry, Reporter rep)
+    {
+        if (!EncodeNotifier.AnyEnabled(Settings)) return;
+        var n = EncodeNotifier.FileFinished(entry, item.Settings.Summary);
+        var previous = _notifyTail;
+        _notifyTail = SendAfterAsync();
+
+        async Task SendAfterAsync()
+        {
+            await previous;
+            var errors = await EncodeNotifier.SendAsync(Settings, n);
+            foreach (var err in errors) rep.Warn(T("Notification not sent — {0}", err));
+        }
     }
 
     string ItemPrefix() =>
@@ -1056,8 +1143,9 @@ public sealed class MainController(IMainView view, AppSettings settings)
     /// <summary>Résumé des pistes gardées, dans la section Encodage.</summary>
     public (string Audio, string Subtitles) TracksSummary()
     {
-        var src = TracksItem?.Source;
-        return (Summarize(src?.AudioTracks, AllAudio, true), Summarize(src?.SubtitleTracks, AllSubs, false));
+        var item = TracksItem;
+        var s = item?.Settings ?? Defaults;
+        return (Summarize(item?.Source?.AudioTracks, s.AllAudio, true), Summarize(item?.Source?.SubtitleTracks, s.AllSubs, false));
     }
 
     static string Summarize(IReadOnlyList<TrackInfo>? tracks, bool all, bool audio)
@@ -1077,24 +1165,44 @@ public sealed class MainController(IMainView view, AppSettings settings)
         return forced > 0 ? s + "  " + T("(including {0} forced)", forced) : s;
     }
 
-    /// <summary>Autres fichiers analysés auxquels le choix de pistes peut être appliqué.</summary>
-    public int OtherFilesFor(QueueItem item) =>
-        Queue.Count(q => q != item && q.Source is not null && q.Status is not (QueueStatus.Done or QueueStatus.Encoding));
+    /// <summary>Autres fichiers analysés de la file sur lesquels on peut reporter un choix de pistes.</summary>
+    IEnumerable<QueueItem> TrackTargets(QueueItem model) =>
+        Queue.Where(q => q != model && q.Source is not null && q.Status is not (QueueStatus.Done or QueueStatus.Encoding));
+
+    /// <summary>
+    /// Pour la fenêtre « Pistes » : nombre d'autres fichiers concernés, et report proposé d'office ou non. Épisodes d'une
+    /// même série : même organisation des pistes, on le propose ; films différents : chacun garde ses pistes, sauf si
+    /// l'utilisateur coche la case.
+    /// </summary>
+    public (int Others, bool SameSeries) TrackTargetsFor(QueueItem item)
+    {
+        var others = TrackTargets(item).ToList();
+        var series = SeriesKey(item);
+        return (others.Count, series is not null && others.All(q => SeriesKey(q) == series));
+    }
+
+    /// <summary>Titre de la série pour un épisode, null pour un film.</summary>
+    static string? SeriesKey(QueueItem q)
+    {
+        var rel = ReleaseName.Parse(Path.GetFileNameWithoutExtension(q.SourcePath), Path.GetFileName(Path.GetDirectoryName(q.SourcePath)));
+        return rel.IsEpisode ? rel.Title.ToLowerInvariant() : null;
+    }
 
     /// <summary>Résultat de la fenêtre « Pistes » (les pistes cochées sont déjà écrites dans <paramref name="item"/>).</summary>
     public void ApplyTrackChoice(QueueItem item, bool allAudio, bool allSubs, bool keepDefaultSub, bool applyToAll)
     {
         var src = item.Source!;
-        AllAudio = allAudio;
-        AllSubs = allSubs;
-        KeepDefaultSub = keepDefaultSub;
+        EncodeSettings Picked(EncodeSettings s) => s with { AllAudio = allAudio, AllSubs = allSubs, KeepDefaultSub = keepDefaultSub };
+        item.Settings = Picked(item.Settings);
         // modèle repris par les fichiers ajoutés ensuite (épisodes suivants)
+        Defaults = Picked(Defaults);
         _audioTemplate = TrackSelection.Capture(src.AudioTracks);
         _subTemplate = TrackSelection.Capture(src.SubtitleTracks);
 
         var msg = T("Tracks updated for {0}", item.FileName);
         if (applyToAll)
         {
+            foreach (var q in TrackTargets(item).ToList()) q.Settings = Picked(q.Settings);
             var (applied, byPosition) = ApplyTracksToQueue(item);
             msg = T("Tracks applied to {0} file(s)", applied + 1) +
                   (byPosition > 0 ? " — " + T("{0} by position (tracks differ from the model: check them)", byPosition) : "");
@@ -1112,7 +1220,7 @@ public sealed class MainController(IMainView view, AppSettings settings)
         var audio = TrackSelection.Capture(model.Source!.AudioTracks);
         var subs = TrackSelection.Capture(model.Source.SubtitleTracks);
         int applied = 0, byPosition = 0;
-        foreach (var q in Queue.Where(q => q != model && q.Source is not null && q.Status is not (QueueStatus.Done or QueueStatus.Encoding)))
+        foreach (var q in TrackTargets(model))
         {
             var okA = TrackSelection.Apply(q.Source!.AudioTracks, audio);
             var okS = TrackSelection.Apply(q.Source.SubtitleTracks, subs);
@@ -1151,21 +1259,24 @@ public sealed class MainController(IMainView view, AppSettings settings)
     public void SaveSettings()
     {
         var s = Settings;
-        if (view.Encoder is { } enc) s.Encoder = enc.Name;
-        if (view.Preset is { } p) s.Preset = p;
-        s.Quality = view.Quality;
-        s.CropMode = view.CropMode;
-        s.AllAudio = AllAudio;
-        s.AllSubs = AllSubs;
-        s.KeepDefaultSub = KeepDefaultSub;
-        s.Chapters = view.Chapters;
+        // réglages des prochains fichiers ajoutés (les derniers choisis)
+        var d = Defaults;
+        s.Encoder = d.Encoder;
+        if (d.Preset is not null) s.Preset = d.Preset;
+        s.Quality = d.Quality;
+        s.CropMode = d.CropMode;
+        s.AllAudio = d.AllAudio;
+        s.AllSubs = d.AllSubs;
+        s.KeepDefaultSub = d.KeepDefaultSub;
+        s.Chapters = d.Chapters;
+        s.MaxHeight = d.MaxHeight;
+        s.ExtraArgs = d.ExtraArgs;
+        // options communes à la file
         s.DeepCheck = view.DeepCheck;
         s.LowPriority = view.LowPriority;
         s.Overwrite = view.Overwrite;
-        s.MaxHeight = view.OutputMaxHeight;
         s.EstimateGain = view.EstimateGain;
         s.MinGainPercent = view.MinGainPercent;
-        s.ExtraArgs = view.ExtraArgs;
         s.Save();
     }
 }

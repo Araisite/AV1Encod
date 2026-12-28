@@ -113,6 +113,48 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Notifications -->
+                <Border Classes="card">
+                    <StackPanel>
+                        <TextBlock Classes="cardTitle" Text="{l:T 'Notifications'}"/>
+                        <TextBlock TextWrapping="Wrap" Classes="muted" FontSize="12" Margin="0,0,0,8"
+                                   Text="{l:T 'Get a message after each encoded file (success or failure): destination path, sizes before / after, space saved, time, speed and settings. Only the services you enable here are contacted.'}"/>
+
+                        <CheckBox x:Name="DiscordChk" Content="{l:T 'Discord (webhook)'}" FontWeight="SemiBold" IsCheckedChanged="Notify_Changed"/>
+                        <StackPanel x:Name="DiscordPanel" Margin="28,2,0,10">
+                            <TextBlock Text="{l:T 'Webhook URL'}" Classes="fieldLabel"/>
+                            <TextBox x:Name="WebhookBox" PasswordChar="•" TextChanged="Secret_Changed"/>
+                            <TextBlock x:Name="WebhookHint" TextWrapping="Wrap" FontSize="12" Classes="muted" Margin="0,4,0,0"
+                                       Text="{l:T 'In Discord: channel settings → Integrations → Webhooks → New webhook → Copy webhook URL.'}"/>
+                        </StackPanel>
+
+                        <CheckBox x:Name="EmailChk" Content="{l:T 'E-mail (SMTP2GO)'}" FontWeight="SemiBold" IsCheckedChanged="Notify_Changed"/>
+                        <StackPanel x:Name="EmailPanel" Margin="28,2,0,10">
+                            <TextBlock Text="{l:T 'SMTP2GO API key'}" Classes="fieldLabel"/>
+                            <TextBox x:Name="ApiKeyBox" PasswordChar="•" TextChanged="Secret_Changed"/>
+                            <Grid Margin="0,8,0,0" ColumnDefinitions="*,12,*">
+                                <StackPanel>
+                                    <TextBlock Text="{l:T 'From'}" Classes="fieldLabel"/>
+                                    <TextBox x:Name="EmailFromBox" TextChanged="Email_Changed"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="{l:T 'To (several: separate with commas)'}" Classes="fieldLabel"/>
+                                    <TextBox x:Name="EmailToBox" TextChanged="Email_Changed"/>
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock TextWrapping="Wrap" FontSize="12" Classes="muted" Margin="0,4,0,0"
+                                       Text="{l:T 'In SMTP2GO: Sending → API Keys → Add API Key (permission “Emails”). The “From” address must belong to a verified sender domain or single sender.'}"/>
+                        </StackPanel>
+
+                        <DockPanel Margin="0,2,0,0">
+                            <Button x:Name="TestNotifyBtn" DockPanel.Dock="Left" Content="{l:T 'Send a test'}" Click="TestNotify_Click" Margin="0,0,12,0"/>
+                            <TextBlock x:Name="NotifyStatus" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center" Classes="muted"/>
+                        </DockPanel>
+                        <TextBlock TextWrapping="Wrap" FontSize="12" Classes="muted" Margin="0,10,0,0"
+                                   Text="{l:T 'The webhook URL and the API key are stored encrypted on this Mac, for your user account. Messages contain the file names, the destination folder and the encode statistics.'}"/>
+                    </StackPanel>
+                </Border>
+
                 <!-- Outils -->
                 <Border Classes="card">
                     <StackPanel>

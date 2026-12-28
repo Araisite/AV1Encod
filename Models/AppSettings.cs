@@ -1,4 +1,7 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace AV1Encod;
 
@@ -41,6 +44,23 @@ public sealed class AppSettings
     /// <summary>Langue de l'interface (fr, en, es) ; null = celle de l'installation, sinon celle de Windows.</summary>
     public string? Language { get; set; }
 
+    // ---- notifications de fin d'encodage (⚙ Paramètres → Notifications), désactivées par défaut
+
+    public bool NotifyDiscord { get; set; }
+    public bool NotifyEmail { get; set; }
+    /// <summary>Adresse d'envoi (doit appartenir à un domaine ou expéditeur vérifié chez SMTP2GO).</summary>
+    public string EmailFrom { get; set; } = "";
+    /// <summary>Destinataires, séparés par des virgules.</summary>
+    public string EmailTo { get; set; } = "";
+    /// <summary>Webhook Discord et clé d'API SMTP2GO, chiffrés pour l'utilisateur courant (voir <see cref="Secret"/>).</summary>
+    public string DiscordWebhookProtected { get; set; } = "";
+    public string Smtp2GoApiKeyProtected { get; set; } = "";
+
+    [JsonIgnore]
+    public string DiscordWebhook { get => Secret.Unprotect(DiscordWebhookProtected); set => DiscordWebhookProtected = Secret.Protect(value); }
+    [JsonIgnore]
+    public string Smtp2GoApiKey { get => Secret.Unprotect(Smtp2GoApiKeyProtected); set => Smtp2GoApiKeyProtected = Secret.Protect(value); }
+
     public static AppSettings Load() => JsonFile.Load<AppSettings>(FilePath) ?? new AppSettings();
 
     public void Save() => JsonFile.Save(FilePath, this);
@@ -57,6 +77,73 @@ public sealed class AppSettings
         }
         catch { return false; }
     }
+}
+
+/// <summary>
+/// Secrets des réglages (webhook, clé d'API) : une copie de settings.json seule ne les révèle pas.
+/// Windows : DPAPI, pour l'utilisateur courant. macOS : AES-GCM, avec une clé aléatoire dans un fichier à part que seul
+/// l'utilisateur peut lire (secret.key, droits 0600). Pas le trousseau : l'appli étant signée « ad hoc », macOS
+/// redemanderait le mot de passe de session après chaque mise à jour.
+/// </summary>
+public static class Secret
+{
+    static readonly byte[] Entropy = Encoding.UTF8.GetBytes("AV1Encod.settings");
+
+    public static string Protect(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        try { return Convert.ToBase64String(Encrypt(Encoding.UTF8.GetBytes(value))); }
+        catch { return ""; }
+    }
+
+    /// <returns>"" si vide ou indéchiffrable (autre compte, autre PC)</returns>
+    public static string Unprotect(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        try { return Encoding.UTF8.GetString(Decrypt(Convert.FromBase64String(value))); }
+        catch { return ""; }
+    }
+
+#if AVALONIA
+    const int NonceSize = 12, TagSize = 16, KeySize = 32;
+    static readonly string KeyPath = Path.Combine(AppSettings.AppDir, "secret.key");
+
+    /// <returns>nonce + étiquette + données chiffrées</returns>
+    static byte[] Encrypt(byte[] plain)
+    {
+        var data = new byte[NonceSize + TagSize + plain.Length];
+        var nonce = data.AsSpan(0, NonceSize);
+        RandomNumberGenerator.Fill(nonce);
+        using var aes = new AesGcm(LoadKey(create: true), TagSize);
+        aes.Encrypt(nonce, plain, data.AsSpan(NonceSize + TagSize), data.AsSpan(NonceSize, TagSize), Entropy);
+        return data;
+    }
+
+    static byte[] Decrypt(byte[] data)
+    {
+        var plain = new byte[data.Length - NonceSize - TagSize];
+        using var aes = new AesGcm(LoadKey(create: false), TagSize);
+        aes.Decrypt(data.AsSpan(0, NonceSize), data.AsSpan(NonceSize + TagSize), data.AsSpan(NonceSize, TagSize), plain, Entropy);
+        return plain;
+    }
+
+    static byte[] LoadKey(bool create)
+    {
+        if (File.Exists(KeyPath) && File.ReadAllBytes(KeyPath) is { Length: KeySize } existing) return existing;
+        if (!create) throw new CryptographicException("secret.key");
+        var key = RandomNumberGenerator.GetBytes(KeySize);
+        Directory.CreateDirectory(AppSettings.AppDir);
+        File.Delete(KeyPath);
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        using var f = new FileStream(KeyPath, options);
+        f.Write(key);
+        return key;
+    }
+#else
+    static byte[] Encrypt(byte[] plain) => ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser);
+    static byte[] Decrypt(byte[] data) => ProtectedData.Unprotect(data, Entropy, DataProtectionScope.CurrentUser);
+#endif
 }
 
 /// <summary>Fichiers JSON de l'application (réglages, historique) : lecture tolérante, écriture atomique.</summary>
